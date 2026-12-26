@@ -1,5 +1,14 @@
 import { useGameStore } from '../state/useGameStore';
 import { playSfx } from '../audio/audioBus';
+import {
+  IconCheck,
+  IconMute,
+  IconParticles,
+  IconReduceMotion,
+  IconSound,
+  IconTimer,
+  IconUndo,
+} from './icons';
 
 /**
  * 設定面板（GDD 10.1／9.7.7）：接 settings store；粒子、SFX／BGM 靜音、減少動態等。
@@ -31,6 +40,7 @@ export default function SettingsPanel() {
         <section className="settings-group">
           <h3 className="settings-group-title">顯示與動態</h3>
           <label className="setting-row">
+            <IconParticles size={18} />
             <span>慶祝粒子</span>
             <input
               type="checkbox"
@@ -39,6 +49,7 @@ export default function SettingsPanel() {
             />
           </label>
           <label className="setting-row">
+            <IconReduceMotion size={18} />
             <span>減少動態</span>
             <input
               type="checkbox"
@@ -47,6 +58,7 @@ export default function SettingsPanel() {
             />
           </label>
           <label className="setting-row">
+            <IconReduceMotion size={18} />
             <span>減少搖晃</span>
             <input
               type="checkbox"
@@ -55,6 +67,7 @@ export default function SettingsPanel() {
             />
           </label>
           <label className="setting-row">
+            <IconCheck size={18} />
             <span>色弱友善</span>
             <input
               type="checkbox"
@@ -88,6 +101,7 @@ export default function SettingsPanel() {
         <section className="settings-group">
           <h3 className="settings-group-title">音訊</h3>
           <label className="setting-row">
+            {settings.sfxMute ? <IconMute size={18} /> : <IconSound size={18} />}
             <span>音效靜音</span>
             <input
               type="checkbox"
@@ -96,6 +110,7 @@ export default function SettingsPanel() {
             />
           </label>
           <label className="setting-row">
+            <IconSound size={18} />
             <span>音效音量</span>
             <input
               type="range"
@@ -106,6 +121,7 @@ export default function SettingsPanel() {
             />
           </label>
           <label className="setting-row">
+            {settings.musicMute ? <IconMute size={18} /> : <IconSound size={18} />}
             <span>音樂靜音</span>
             <input
               type="checkbox"
@@ -114,6 +130,7 @@ export default function SettingsPanel() {
             />
           </label>
           <label className="setting-row">
+            <IconSound size={18} />
             <span>音樂音量</span>
             <input
               type="range"
@@ -128,6 +145,7 @@ export default function SettingsPanel() {
         <section className="settings-group">
           <h3 className="settings-group-title">遊玩</h3>
           <label className="setting-row">
+            <IconTimer size={18} />
             <span>顯示計時</span>
             <input
               type="checkbox"
@@ -136,6 +154,7 @@ export default function SettingsPanel() {
             />
           </label>
           <label className="setting-row">
+            <IconTimer size={18} />
             <span>計時挑戰</span>
             <input
               type="checkbox"
@@ -186,6 +205,7 @@ export default function SettingsPanel() {
               resetSettings();
             }}
           >
+            <IconUndo size={18} />
             還原預設
           </button>
         </div>

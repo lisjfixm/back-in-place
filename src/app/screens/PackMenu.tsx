@@ -2,6 +2,7 @@ import { useGameStore } from '../../state/useGameStore';
 import { registry } from '../../data/registry';
 import { isPackUnlocked, packProgress } from '../../utils/access';
 import { playSfx } from '../../audio/audioBus';
+import { PackArt, IconBack, IconLock } from '../../components/icons';
 
 /**
  * 主題包選擇（GDD 9.7.2）：書房包可進入；其餘包顯示鎖定輪廓，點按觸發 disabled-press。
@@ -9,6 +10,7 @@ import { playSfx } from '../../audio/audioBus';
 export default function PackMenu() {
   const actions = useGameStore((s) => s.actions);
   const progress = useGameStore((s) => s.progress);
+  const selectedPackId = useGameStore((s) => s.ui.selectedPackId);
 
   return (
     <div className="screen">
@@ -16,11 +18,13 @@ export default function PackMenu() {
         <button
           type="button"
           className="btn btn-ghost"
+          title="返回"
           onClick={() => {
             playSfx('back-cancel');
             actions.goto('menu');
           }}
         >
+          <IconBack size={20} />
           返回
         </button>
         <h2 className="screen-title">選擇主題包</h2>
@@ -32,11 +36,16 @@ export default function PackMenu() {
           const unlocked = isPackUnlocked(progress, entry.pack, registry);
           const progressInfo = packProgress(progress, entry.levels);
           const locked = !unlocked;
+          const isCurrent = entry.pack.id === selectedPackId;
+          const percent =
+            progressInfo.total > 0
+              ? Math.round((progressInfo.cleared / progressInfo.total) * 100)
+              : 0;
           return (
             <button
               key={entry.pack.id}
               type="button"
-              className={`pack-card${locked ? ' is-locked' : ''}`}
+              className={`pack-card${locked ? ' is-locked' : ''}${isCurrent ? ' is-current' : ''}`}
               disabled={locked}
               onClick={() => {
                 if (locked) {
@@ -47,12 +56,31 @@ export default function PackMenu() {
                 actions.openPack(entry.pack.id);
               }}
             >
-              <div className="pack-card-swatch" style={{ background: entry.pack.theme.palette.background }} />
+              <div className="pack-card-art">
+                <PackArt packId={entry.pack.id} art={entry.pack.art} size={72} />
+              </div>
               <div className="pack-card-body">
                 <div className="pack-card-title">{entry.pack.title.zh}</div>
                 <div className="pack-card-desc">{entry.pack.description.zh}</div>
                 <div className="pack-card-meta">
-                  {locked ? '尚未解鎖' : `${progressInfo.cleared} / ${progressInfo.total} 關`}
+                  {locked ? (
+                    <span className="level-card-meta-item">
+                      <IconLock size={16} />
+                      尚未解鎖
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        已過 {progressInfo.cleared} / {progressInfo.total} 關
+                      </span>
+                      <div className="pack-card-progress">
+                        <div
+                          className="pack-card-progress-bar"
+                          style={{ width: `${percent}%` }}
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             </button>

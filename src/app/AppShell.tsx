@@ -9,6 +9,7 @@ import LevelSelect from './screens/LevelSelect';
 import LevelPreview from './screens/LevelPreview';
 import GameStage from '../components/GameStage';
 import SettingsPanel from '../components/SettingsPanel';
+import { IconAlbum, IconBack } from '../components/icons';
 import '../styles.css';
 
 /**
@@ -69,8 +70,14 @@ export default function AppShell() {
       {screen === 'album' && (
         <div className="screen">
           <header className="screen-header">
-            <button type="button" className="btn btn-ghost" onClick={() => useGameStore.getState().actions.goto('menu')}>返回</button>
-            <h2 className="screen-title">相簿</h2>
+            <button type="button" className="btn btn-ghost" onClick={() => useGameStore.getState().actions.goto('menu')}>
+              <IconBack size={18} />
+              返回
+            </button>
+            <h2 className="screen-title">
+              <IconAlbum size={20} style={{ verticalAlign: 'middle' }} />
+              相簿
+            </h2>
           </header>
           <p className="screen-note">收藏與快照相簿於後續輪次開放。</p>
         </div>

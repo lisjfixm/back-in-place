@@ -1,7 +1,7 @@
 # 物歸原位 · Back in Place
 
 3D 休閒整理收納解謎：觀察原樣快照 → 比對亂局 → 把散落物件一一放回原位。
-目前為 v0.4 技術債閉合與手感細節版：書房包 8 關可從主選單一路玩到結算，程序化 low-poly 房間家具、物件造型、燈光陰影、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
+目前為第六輪選單與選擇介面視覺重做版：主選單英雄小景＋按鈕群、主題包卡片（插畫／描述／進度條／鎖定態）、關卡列表（徽章／星等／計時與誤觸提示／物件圖示）、關卡預覽（亂局／參考雙面板＋物件 chips＋開始整理），浮層、HUD 與設定列全部內聯 SVG 圖示化。程序化 low-poly 房間家具、物件造型、燈光陰影、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
 
 ## 啟動方式
 
@@ -20,6 +20,32 @@ npm run dev       # 開發伺服器，埠 3000
 | `npm run lint` | `tsc --noEmit` 型別檢查 |
 | `npm test` | 執行 node:test 邏輯單元測試（tsx --test） |
 | `npm run scan` | 題庫離線掃描：Schema 校驗、件數／槽位／機制盤點 |
+
+## 第六輪：選單與選擇介面視覺重做
+
+### 設計系統與內聯 SVG 圖示庫
+
+- 新增 `src/components/icons/`：共用 SVG 外框、UI 圖示（返回／設定／相簿／鎖／星／計時／提示／撤回／喇叭／粒子／減速／暫停／播放／關閉／確認／箭頭／拍照等）、24 類物件圖示、物件／關卡圖示解析器，以及主題包與主選單英雄小景兩組插畫。圖示走 `currentColor`、24×24 viewBox、圓角接點；插畫為暖色平塊＋細描邊，不依賴外部圖片。
+- 解析優先序：顯式 `icon` 鍵覆寫 → `asset.meshId` → category → subcategory → 通用方塊；`LevelIcon` 取關卡首件可歸位件。Schema 向後相容新增可選 `Item.icon?`／`Level.icon?`／`Pack.art?`，舊題庫校驗通過。
+- 設計 token 補字級／卡片／描邊／柔影變數；既有色盤與按鈕四態保留。
+
+### 四個選單／導覽畫面
+
+- **主選單**：英雄書房小景、標題／副標／一句話敘事，下方直式四鈕（繼續遊玩無存檔灰化、開始遊玩、設定、相簿占位灰化）。
+- **主題包**：卡片含插畫、標題、描述、進度（已過 X／Y 關＋進度條）；未解鎖包灰化鎖頭「尚未解鎖」；當前包加 `.is-current`。
+- **關卡列表**：徽章（序號／鎖頭）、`StarRating`、meta chips（計時、誤觸、提示）、右側首件物件圖示；未解鎖灰化，當前關卡高亮。
+- **關卡預覽**：亂局／參考目標雙面板（場景示意＋難度星等＋模式標籤），物件以 chips 橫列呈現，主 CTA「開始整理」；無關卡時走友善 fallback。
+
+### 浮層、HUD 與設定對齊
+
+- 結算浮層四指標夾圖示（誤觸／參考圖／提示／耗時）；暫停浮層四鈕圖示；設定列左圖示右控制項，靜音行依狀態切換喇叭／靜音圖示；遊戲 HUD 五顆按鈕與暫存欄件夾圖示；相簿占位圖示化。
+- 解鎖規則修正：前一包無關卡（占位包）時後續包維持鎖定，不再因空陣列 `every` 回 true 誤判解鎖。
+- 桌面網格固定 4 欄，窄屏遞減 3／2／1 欄；手機直式卡片全寬、雙面板上下堆疊、chips 可換行。
+
+### 本輪範圍與測試
+
+- 未動玩法邏輯、store、Schema 必填形狀、3D 場景與題庫判定；`npm test` 共 242 項全綠（新增圖示／解析器／畫面／浮層測試，補解鎖占位包案例）。
+- 已知殘留：SSR 測試只覆蓋 store 預設狀態分支（已選包／已選關 positive 分支由 registry／schema／store 既有測試間接覆蓋）；包插畫目前用固定暖色平塊，未讀 `pack.theme.palette`；物件圖示走 currentColor，未還原題庫專屬色。
 
 ## 第五輪：技術債閉合與手感細節（v0.4）
 
@@ -164,7 +190,7 @@ npm run dev       # 開發伺服器，埠 3000
 
 ## 環境說明
 
-驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（218 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
+驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（242 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
 執行期 WebGL 上下文初始化失敗屬環境限制，不視為程式碼 bug；舞台掛載失敗時畫面顯示友善提示。
 
 ## 目錄概覽
@@ -172,7 +198,7 @@ npm run dev       # 開發伺服器，埠 3000
 ```
 src/
   app/          應用外層殼與路由畫面（MainMenu／PackMenu／LevelSelect／LevelPreview）
-  components/   React 元件（GameStage、ResultModal、PauseModal、SettingsPanel、StarRating）
+  components/   React 元件（GameStage、ResultModal、PauseModal、SettingsPanel、StarRating、icons/）
   data/         題庫、占位包與註冊表
   schema/       zod 校驗
   state/        zustand store、存檔型別、UI 路由型別

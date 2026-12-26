@@ -103,6 +103,20 @@ test('主題包解鎖：書房預設開放，其餘需前一包全通關', () =>
   assert.equal(isPackUnlocked(cleared, kitchen, entries), true);
 });
 
+test('主題包解鎖：前一包為空題庫占位時，後續包維持鎖定', () => {
+  const study = makePack('pack-study');
+  const kitchen = makePack('pack-kitchen');
+  const studio = makePack('pack-studio');
+  const entries = [
+    { pack: study, levels: [makeLevel('s1', 1)] },
+    { pack: kitchen, levels: [] },
+    { pack: studio, levels: [] },
+  ];
+  const clearedStudy = makeProgress({ s1: 1 });
+  // 前一包廚房尚無關卡，工作室不得因空陣列 every 而誤解鎖
+  assert.equal(isPackUnlocked(clearedStudy, studio, entries), false);
+});
+
 test('包進度統計：通關關數與持有星星', () => {
   const info = packProgress(makeProgress({ l1: 2, l3: 3 }), levels);
   assert.equal(info.cleared, 2);

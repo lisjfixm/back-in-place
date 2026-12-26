@@ -1,5 +1,6 @@
 import { useGameStore } from '../state/useGameStore';
 import { playSfx } from '../audio/audioBus';
+import { IconBack, IconUndo, IconPlay, IconSettings } from './icons';
 
 /**
  * 暫停浮層（GDD 9.7.5）：繼續、重新開始、返回列表、進入設定。
@@ -23,6 +24,7 @@ export default function PauseModal() {
               actions.setPaused(false);
             }}
           >
+            <IconPlay size={18} />
             繼續
           </button>
           <button
@@ -33,6 +35,7 @@ export default function PauseModal() {
               actions.resetLevel();
             }}
           >
+            <IconUndo size={18} />
             重新開始
           </button>
           <button
@@ -43,6 +46,7 @@ export default function PauseModal() {
               actions.goto('levels');
             }}
           >
+            <IconBack size={18} />
             返回列表
           </button>
           <button
@@ -53,6 +57,7 @@ export default function PauseModal() {
               actions.goto('settings');
             }}
           >
+            <IconSettings size={18} />
             設定
           </button>
         </div>

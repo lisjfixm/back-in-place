@@ -33,7 +33,8 @@ export function isPackUnlocked(
   const idx = order.indexOf(pack.id);
   if (idx <= 0) return true;
   const prev = entries[idx - 1];
-  if (!prev) return false;
+  // 前一包尚無題庫（占位包）視為未解鎖，避免空陣列 every 誤判為通關
+  if (!prev || prev.levels.length === 0) return false;
   return prev.levels.every((l) => levelRecordStars(progress, l.id) >= 1);
 }
 

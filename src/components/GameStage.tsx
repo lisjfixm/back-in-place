@@ -15,6 +15,14 @@ import { formatTime } from '../utils/format';
 import { playSfx, audioBus } from '../audio/audioBus';
 import ResultModal from './ResultModal';
 import PauseModal from './PauseModal';
+import {
+  IconBack,
+  IconCamera,
+  IconClose,
+  IconHint,
+  IconPause,
+  IconUndo,
+} from './icons';
 
 /**
  * 遊戲舞台：組合場景渲染、拾取輸入、拖拽判定、參考圖、提示與暫存欄（GDD 13.11 GameScene）。
@@ -387,6 +395,7 @@ export default function GameStage() {
       <div className="stage-hud">
         <div className="hud-left">
           <button type="button" className="hud-btn" onClick={() => { playSfx('back-cancel'); actions.goto('levels'); }}>
+            <IconBack size={18} />
             返回
           </button>
           <button
@@ -396,6 +405,7 @@ export default function GameStage() {
             onClick={undo}
             aria-label="撤回上一步"
           >
+            <IconUndo size={18} />
             撤回
           </button>
           {referenceHud && referenceHud.mode !== 'none' && (
@@ -406,10 +416,12 @@ export default function GameStage() {
               disabled={!referenceHud.canOpen}
               onClick={toggleReference}
             >
+              <IconCamera size={18} />
               {referenceButtonLabel()}
             </button>
           )}
           <button type="button" className="hud-btn" disabled={hintRemaining <= 0} onClick={requestHint}>
+            <IconHint size={18} />
             提示（{hintRemaining}）
           </button>
         </div>
@@ -422,6 +434,7 @@ export default function GameStage() {
           <span className="hud-counter">參考 {refViews}</span>
           <span className="hud-counter">提示 {hints}</span>
           <button type="button" className="hud-btn" onClick={() => actions.setPaused(true)}>
+            <IconPause size={18} />
             暫停
           </button>
         </div>
@@ -449,7 +462,10 @@ export default function GameStage() {
                 )}
               </div>
             </div>
-            <button type="button" className="btn" onClick={toggleReference}>關閉參考</button>
+            <button type="button" className="btn" onClick={toggleReference}>
+              <IconClose size={18} />
+              關閉參考
+            </button>
           </div>
         </div>
       )}

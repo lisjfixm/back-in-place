@@ -115,6 +115,7 @@ export const itemSchema = z.object({
   material: z.string().optional(),
   color: z.string().optional(),
   zone: z.string().optional(),
+  icon: z.string().min(1).optional(),
   stackable: z.boolean().optional(),
   stackOrder: z.number().optional(),
   hangable: z.boolean().optional(),
@@ -201,6 +202,7 @@ export const levelSchema = z.object({
   sortRule: sortRuleSchema.optional(),
   validation: validationSchema,
   meta: z.object({ author: z.string().min(1), note: z.string().optional() }),
+  icon: z.string().min(1).optional(),
 });
 
 export const packSchema = z.object({
@@ -213,6 +215,7 @@ export const packSchema = z.object({
     background: assetRefSchema,
   }),
   levelIds: z.array(z.string().min(1)),
+  art: z.string().min(1).optional(),
 });
 
 /** 校驗結果：成功回傳解析後的資料，失敗回傳錯誤訊息陣列 */

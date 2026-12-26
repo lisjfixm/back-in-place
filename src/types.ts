@@ -225,6 +225,8 @@ export type Item = {
   material?: string;
   color?: string;
   zone?: string;
+  /** UI 層圖示覆寫 key（對照 icons 解析器；省略由 meshId／category 推導） */
+  icon?: string;
   // v1.1+ 機制預留欄位，v1.0 關卡可不使用
   stackable?: boolean;
   stackOrder?: number;
@@ -363,6 +365,8 @@ export type Level = {
   sortRule?: SortRule;
   validation: ValidationRule;
   meta: { author: string; note?: string };
+  /** UI 層圖示覆寫 key（省略由首件可歸位物件推導） */
+  icon?: string;
 };
 
 export type PackTheme = {
@@ -377,4 +381,6 @@ export type Pack = {
   introText: { zh: string; en: string };
   theme: PackTheme;
   levelIds: string[];
+  /** UI 層包插畫覆寫 key（省略由 packId 推導） */
+  art?: string;
 };

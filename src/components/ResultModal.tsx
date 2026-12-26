@@ -5,6 +5,15 @@ import { nextLevelOf } from '../utils/access';
 import { formatTime } from '../utils/format';
 import StarRating from './StarRating';
 import { playSfx } from '../audio/audioBus';
+import {
+  IconBack,
+  IconCamera,
+  IconClose,
+  IconHint,
+  IconPlay,
+  IconTimer,
+  IconUndo,
+} from './icons';
 
 /**
  * 結算浮層（GDD 9.7.6）：星評、四指標（misses／refViews／hints／耗時）、
@@ -55,31 +64,46 @@ export default function ResultModal() {
 
         <dl className="result-metrics">
           <div className="metric">
-            <dt>誤觸</dt>
+            <dt>
+              <IconClose size={14} title="誤觸" style={{ verticalAlign: 'middle' }} />
+              誤觸
+            </dt>
             <dd>{result.misses}</dd>
           </div>
           <div className="metric">
-            <dt>參考圖</dt>
+            <dt>
+              <IconCamera size={14} title="參考圖" style={{ verticalAlign: 'middle' }} />
+              參考圖
+            </dt>
             <dd>{result.refViews}</dd>
           </div>
           <div className="metric">
-            <dt>提示</dt>
+            <dt>
+              <IconHint size={14} title="提示" style={{ verticalAlign: 'middle' }} />
+              提示
+            </dt>
             <dd>{result.hints}</dd>
           </div>
           <div className="metric">
-            <dt>耗時</dt>
+            <dt>
+              <IconTimer size={14} title="耗時" style={{ verticalAlign: 'middle' }} />
+              耗時
+            </dt>
             <dd>{formatTime(result.elapsedSec)}</dd>
           </div>
         </dl>
 
         <div className="modal-actions">
           <button type="button" className="btn" onClick={replay}>
+            <IconUndo size={18} />
             重玩
           </button>
           <button type="button" className="btn btn-primary" disabled={!hasNext} onClick={goNext}>
+            <IconPlay size={18} />
             下一關
           </button>
           <button type="button" className="btn" onClick={backToList}>
+            <IconBack size={18} />
             返回列表
           </button>
         </div>
