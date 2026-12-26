@@ -9,12 +9,12 @@ import {
   IconLock,
   IconTimer,
   IconHint,
-  LevelIcon,
+  LevelArtCluster,
 } from '../../components/icons';
 
 /**
- * 關卡列表（GDD 9.7.3）：星等、最佳時間、誤觸／提示最佳紀錄、上鎖狀態。
- * 解鎖規則依 progress 紀錄線性鎖鏈（GDD 7.3）。
+ * 關卡列表（GDD 9.7.3）：星等、最佳時間、誤觸／提示最佳紀錄、上鎖狀態；
+ * 右側為 2–3 件物件多色縮圖陳列。解鎖規則依 progress 紀錄線性鎖鏈（GDD 7.3）。
  */
 export default function LevelSelect() {
   const actions = useGameStore((s) => s.actions);
@@ -49,11 +49,16 @@ export default function LevelSelect() {
           const record = progress.levelRecords[level.id];
           const unlocked = isLevelUnlocked(progress, level, levels);
           const isCurrent = level.id === selectedLevelId;
+          const stateClass = !unlocked
+            ? ' is-locked'
+            : record
+              ? ' is-cleared'
+              : ' is-open';
           return (
             <button
               key={level.id}
               type="button"
-              className={`level-card${unlocked ? '' : ' is-locked'}${isCurrent ? ' is-current' : ''}`}
+              className={`level-card${stateClass}${isCurrent ? ' is-current' : ''}`}
               disabled={!unlocked}
               onClick={() => {
                 if (!unlocked) {
@@ -94,9 +99,7 @@ export default function LevelSelect() {
                   )}
                 </div>
               </div>
-              <div className="level-card-art">
-                <LevelIcon level={level} size={40} />
-              </div>
+              <LevelArtCluster level={level} size={22} title={level.title.zh} />
             </button>
           );
         })}

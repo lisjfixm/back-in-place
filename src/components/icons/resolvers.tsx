@@ -33,9 +33,11 @@ import {
 export type ItemLike = {
   category: string;
   subcategory?: string;
-  asset?: { meshId?: string };
+  asset?: { meshId?: string; color?: string };
   icon?: string;
   interactable?: boolean;
+  /** 物件層級主色（兜底於 asset.color） */
+  color?: string;
 };
 
 /** 結構化關卡（向後相容：不要求完整 Level 型別） */
@@ -132,6 +134,11 @@ export function resolveItemIcon(item: ItemLike): ComponentType<IconProps> {
   );
 }
 
+/** 解析物件主色：層級 color → asset.color；皆缺省回傳 undefined（圖示分類預設兜底） */
+export function resolveItemColor(item: ItemLike): string | undefined {
+  return item.color ?? item.asset?.color;
+}
+
 /** 關卡圖示：優先 level.icon 覆寫 → 首件可歸位件 → 首件 → 兜底。 */
 export function resolveLevelIcon(level: LevelLike): ComponentType<IconProps> {
   const override = lookup(level.icon);
@@ -146,12 +153,15 @@ export type ItemIconProps = {
   size?: number;
   className?: string;
   title?: string;
+  /** 顯式主色覆寫；省略依 item.color → asset.color 解析 */
+  color?: string;
 };
 
-/** 物件圖示元件：依 meshId／category／subcategory 解析，兜底 Generic。 */
-export function ItemIcon({ item, size, className, title }: ItemIconProps) {
+/** 物件圖示元件：依 meshId／category／subcategory 解析，兜底 Generic；主色隨物件填充。 */
+export function ItemIcon({ item, size, className, title, color }: ItemIconProps) {
   const Icon = resolveItemIcon(item);
-  return <Icon size={size} className={className} title={title} />;
+  const resolved = color ?? resolveItemColor(item);
+  return <Icon size={size} className={className} title={title} color={resolved} />;
 }
 
 export type LevelIconProps = {
@@ -161,8 +171,10 @@ export type LevelIconProps = {
   title?: string;
 };
 
-/** 關卡圖示元件：解析首件可歸位物件，兜底 Generic。 */
+/** 關卡圖示元件：解析首件可歸位物件，兜底 Generic；語意與 resolver 一致。 */
 export function LevelIcon({ level, size, className, title }: LevelIconProps) {
   const Icon = resolveLevelIcon(level);
-  return <Icon size={size} className={className} title={title} />;
+  const items = level.items ?? [];
+  const first = items.find((it) => it.interactable !== false) ?? items[0];
+  return <Icon size={size} className={className} title={title} color={first ? resolveItemColor(first) : undefined} />;
 }

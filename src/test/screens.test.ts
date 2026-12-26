@@ -90,10 +90,10 @@ describe('主題包選擇 PackMenu', () => {
     assert.ok(locked.length >= 1, '應至少有一個鎖定包');
     assert.ok(locked.every((tag) => tag.includes('disabled')));
     assert.equal(countOccurrences(clean, '尚未解鎖'), locked.length);
-    // 每張卡片一幀插畫 SVG，另每個鎖定包一幀鎖頭 SVG，加上 header 返回圖示一幀
+    // 每張卡片一幀插畫橫幅 SVG，另每個鎖定包一幀鎖頭 SVG，加上 header 返回圖示一幀
     assert.equal(
       countOccurrences(html, '<svg'),
-      countOccurrences(html, 'pack-card-art') + locked.length + 1,
+      countOccurrences(html, 'pack-card-banner') + locked.length + 1,
     );
 
     // 首包（書房）解鎖：通關進度文字與 0 長度進度條

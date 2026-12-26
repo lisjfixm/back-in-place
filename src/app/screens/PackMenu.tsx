@@ -2,10 +2,11 @@ import { useGameStore } from '../../state/useGameStore';
 import { registry } from '../../data/registry';
 import { isPackUnlocked, packProgress } from '../../utils/access';
 import { playSfx } from '../../audio/audioBus';
-import { PackArt, IconBack, IconLock } from '../../components/icons';
+import { PackSceneArt, IconBack, IconLock } from '../../components/icons';
 
 /**
- * 主題包選擇（GDD 9.7.2）：書房包可進入；其餘包顯示鎖定輪廓，點按觸發 disabled-press。
+ * 主題包選擇（GDD 9.7.2）：插畫橫幅＋標題／描述／進度條；
+ * 書房包可進入；其餘包灰化鎖定，點按觸發 disabled-press。
  */
 export default function PackMenu() {
   const actions = useGameStore((s) => s.actions);
@@ -37,6 +38,7 @@ export default function PackMenu() {
           const progressInfo = packProgress(progress, entry.levels);
           const locked = !unlocked;
           const isCurrent = entry.pack.id === selectedPackId;
+          const accent = entry.pack.theme.palette.accent;
           const percent =
             progressInfo.total > 0
               ? Math.round((progressInfo.cleared / progressInfo.total) * 100)
@@ -56,18 +58,25 @@ export default function PackMenu() {
                 actions.openPack(entry.pack.id);
               }}
             >
-              <div className="pack-card-art">
-                <PackArt packId={entry.pack.id} art={entry.pack.art} size={72} />
+              <div className="pack-card-banner">
+                <PackSceneArt
+                  packId={entry.pack.id}
+                  art={entry.pack.art}
+                  palette={entry.pack.theme.palette}
+                  title={entry.pack.title.zh}
+                />
+                {locked && (
+                  <span className="pack-card-lock" aria-hidden="true">
+                    <IconLock size={22} />
+                  </span>
+                )}
               </div>
               <div className="pack-card-body">
                 <div className="pack-card-title">{entry.pack.title.zh}</div>
                 <div className="pack-card-desc">{entry.pack.description.zh}</div>
                 <div className="pack-card-meta">
                   {locked ? (
-                    <span className="level-card-meta-item">
-                      <IconLock size={16} />
-                      尚未解鎖
-                    </span>
+                    <span className="level-card-meta-item">尚未解鎖</span>
                   ) : (
                     <>
                       <span>
@@ -76,7 +85,7 @@ export default function PackMenu() {
                       <div className="pack-card-progress">
                         <div
                           className="pack-card-progress-bar"
-                          style={{ width: `${percent}%` }}
+                          style={{ width: `${percent}%`, background: accent }}
                         />
                       </div>
                     </>

@@ -1,7 +1,7 @@
 # 物歸原位 · Back in Place
 
 3D 休閒整理收納解謎：觀察原樣快照 → 比對亂局 → 把散落物件一一放回原位。
-目前為第六輪選單與選擇介面視覺重做版：主選單英雄小景＋按鈕群、主題包卡片（插畫／描述／進度條／鎖定態）、關卡列表（徽章／星等／計時與誤觸提示／物件圖示）、關卡預覽（亂局／參考雙面板＋物件 chips＋開始整理），浮層、HUD 與設定列全部內聯 SVG 圖示化。程序化 low-poly 房間家具、物件造型、燈光陰影、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
+目前為第七輪選單與選擇介面插畫／排版重做版：主選單寬幅書房英雄場景、主題包大場景橫幅（讀取 `pack.theme.palette`）、關卡卡片多色物件縮圖陳列、關卡預覽雙面板排實際多色物件圖示；浮層、HUD 與設定列維持內聯 SVG 圖示。程序化 low-poly 房間家具、物件造型、燈光陰影、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
 
 ## 啟動方式
 
@@ -20,6 +20,29 @@ npm run dev       # 開發伺服器，埠 3000
 | `npm run lint` | `tsc --noEmit` 型別檢查 |
 | `npm test` | 執行 node:test 邏輯單元測試（tsx --test） |
 | `npm run scan` | 題庫離線掃描：Schema 校驗、件數／槽位／機制盤點 |
+
+## 第七輪：選單插畫體系與排版打磨
+
+### 插畫層（純內聯 SVG，無點陣素材）
+
+- 新增大尺寸場景層：`PackSceneArt`（viewBox 96×72）分層牆面底／地板／家具輪廓／道具／軟陰影高光，六包各自成型（書房書架書脊盆栽檯燈地毯、廚房層架杯罐調味瓶鍋具、工作室工具板鋸鉗螺絲釘零件盒、臥室床枕被床頭櫃窗簾、店鋪雙層貨架商品盒標價牌、浴室層架瓶罐摺疊毛巾）；未知 packId 兜底通用木櫃圖案。
+- 配色讀取 `pack.theme.palette = { background, accent, ink }`，元件內各包有兜底色與題庫實值一致；道具另用固定暖色盤，避免六包同一平塊。
+- 英雄圖 `HeroStudyScene` 改寬幅 viewBox 160×72：整面書架、高低錯落書本、窗光暖暈、盆栽檯燈地毯小擺飾與低透明度裝飾紋理。
+- 24 類物件圖示改多色：主體填解析色、次要件由 `lightenHex` 派生淺色、描邊中性 `#9C8A6E`；解析優先序 `item.color ?? item.asset?.color`，缺省走分類預設色。
+- 關卡卡片縮圖 `LevelArtCluster`：最多 3 件 interactable 多色圖示整齊排入小面板，不足兜底 Generic；預覽雙面板 `ScatterPreviewArt`（歪斜錯落）／`NeatPreviewArt`（直立排層板）排實際物件圖示，讀各物件專屬色。
+
+### 畫面與排版
+
+- **主選單**：桌面左右分欄（英雄寬幅／標題組＋按鈕），手機上下堆疊；標題字級、字距與層級重整。
+- **主題包**：卡片縱向，插畫橫幅在上、標題／描述／進度條在下；進度條用包 accent 內聯色；鎖定包插畫 `grayscale()`＋壓暗疊鎖頭，當前包高亮邊框。
+- **關卡列表**：右側縮圖陳列面板；三態 `is-cleared / is-open / is-locked`，未解鎖顯示鎖頭並灰化縮圖。
+- **關卡預覽**：雙面板保留物件 chips、參考模式徽章、難度星等與 CTA；亂局歪斜、整齊直立對比。
+- 字級階梯、間距、圓角、陰影與卡片留白複查；響應式斷點沿用 1100／834／480；HUD 與浮層 class 名稱不變。
+
+### 本輪範圍與測試
+
+- 未動玩法邏輯、zustand store、Schema 必填形狀、3D 場景、題庫判定、音訊與暫存欄；`npm test` 共 248 項全綠（248 pass / 0 fail），`npm run scan` 通過，`VITE_BASE=/back-in-place/ npm run build` 成功。
+- 已知殘留：SSR 測試只覆蓋 store 預設狀態分支；縮圖／預覽場景最多取 3–4 件 interactable；雲端無 WebGL，3D 舞台與結算浮層未實機截圖；本輪純 SVG，未引入點陣素材。
 
 ## 第六輪：選單與選擇介面視覺重做
 
@@ -45,7 +68,7 @@ npm run dev       # 開發伺服器，埠 3000
 ### 本輪範圍與測試
 
 - 未動玩法邏輯、store、Schema 必填形狀、3D 場景與題庫判定；`npm test` 共 242 項全綠（新增圖示／解析器／畫面／浮層測試，補解鎖占位包案例）。
-- 已知殘留：SSR 測試只覆蓋 store 預設狀態分支（已選包／已選關 positive 分支由 registry／schema／store 既有測試間接覆蓋）；包插畫目前用固定暖色平塊，未讀 `pack.theme.palette`；物件圖示走 currentColor，未還原題庫專屬色。
+- 已知殘留：SSR 測試只覆蓋 store 預設狀態分支（已選包／已選關 positive 分支由 registry／schema／store 既有測試間接覆蓋）。本輪未讀 palette、物件走 currentColor 兩項已於第七輪補上。
 
 ## 第五輪：技術債閉合與手感細節（v0.4）
 

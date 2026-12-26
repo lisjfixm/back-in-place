@@ -10,8 +10,9 @@ import {
   IconClock, IconRug, IconBookend, IconOrnament, IconDrawer, IconCurtain,
   IconCloth, IconCushion, IconFigurine, IconSculpture, IconMirror, IconRuler,
   IconOpenBook, IconEraser, IconLetter, IconPaper, IconScissors, IconGeneric,
-  ItemIcon, LevelIcon, PackArt, HeroStudyScene,
-  resolveItemIcon, resolveLevelIcon,
+  ItemIcon, LevelIcon, PackArt, PackSceneArt, HeroStudyScene,
+  LevelArtCluster, ScatterPreviewArt, NeatPreviewArt,
+  resolveItemIcon, resolveLevelIcon, resolveItemColor,
 } from '../components/icons';
 import type { IconProps } from '../components/icons/shared';
 import { itemSchema, levelSchema, packSchema } from '../schema/level.schema';
@@ -135,6 +136,76 @@ describe('LevelIcon 解析器', () => {
       createElement(LevelIcon, { level: { items: [{ category: 'book' }] }, size: 24 }),
     );
     assert.ok(html.includes('<svg'));
+  });
+});
+
+describe('多色填充與配色解析', () => {
+  it('ItemIcon 傳遞 asset.color 作為主色填充', () => {
+    const html = renderToString(
+      createElement(ItemIcon, {
+        item: { category: 'book', asset: { meshId: 'book-box', color: '#123456' } },
+        size: 24,
+      }),
+    );
+    assert.ok(html.includes('#123456'));
+  });
+
+  it('層級 color 兜底於 asset.color，皆缺省為 undefined', () => {
+    assert.equal(resolveItemColor({ category: 'book', color: '#654321' }), '#654321');
+    assert.equal(resolveItemColor({ category: 'book', asset: { color: '#2468AC' } }), '#2468AC');
+    assert.equal(resolveItemColor({ category: 'book' }), undefined);
+  });
+
+  it('ItemIcon 層級 color 填充', () => {
+    const html = renderToString(
+      createElement(ItemIcon, { item: { category: 'mug', color: '#ABCDEF' }, size: 24 }),
+    );
+    assert.ok(html.includes('#ABCDEF'));
+  });
+});
+
+describe('大場景與縮圖元件', () => {
+  it('PackSceneArt 六包與未知 packId 皆渲染 SVG，可吃 palette 覆寫', () => {
+    const packs = ['pack-study', 'pack-kitchen', 'pack-studio', 'pack-bedroom', 'pack-shop', 'pack-bathroom'];
+    for (const packId of packs) {
+      const html = renderToString(
+        createElement(PackSceneArt, {
+          packId,
+          palette: { background: '#FFFFFF', accent: '#112233', ink: '#222222' },
+        }),
+      );
+      assert.ok(html.includes('<svg'), `${packId} 應輸出 svg`);
+    }
+    const fallback = renderToString(createElement(PackSceneArt, { packId: 'pack-unknown' }));
+    assert.ok(fallback.includes('<svg'));
+  });
+
+  it('LevelArtCluster 取最多 3 件 interactable 物件，空列表兜底 Generic', () => {
+    const level = {
+      items: [
+        { category: 'book', asset: { meshId: 'book-box', color: '#111111' }, interactable: true },
+        { category: 'tableware', asset: { meshId: 'mug-cup', color: '#222222' }, interactable: true },
+        { category: 'decor', asset: { meshId: 'lamp', color: '#333333' }, interactable: false },
+        { category: 'decor', asset: { meshId: 'frame-box', color: '#444444' }, interactable: true },
+      ],
+    };
+    const html = renderToString(createElement(LevelArtCluster, { level, size: 24 }));
+    assert.equal(html.split('<svg').length - 1, 3);
+    const empty = renderToString(
+      createElement(LevelArtCluster, { level: { items: [] }, size: 24 }),
+    );
+    assert.ok(empty.includes('<svg'));
+  });
+
+  it('Scatter／Neat 預覽場景渲染 SVG 並讀取物件色', () => {
+    const items = [
+      { category: 'book', asset: { color: '#B5654A' } },
+      { category: 'book', asset: { color: '#2B3A55' } },
+    ];
+    const scatter = renderToString(createElement(ScatterPreviewArt, { items }));
+    const neat = renderToString(createElement(NeatPreviewArt, { items }));
+    assert.ok(scatter.includes('<svg') && scatter.includes('#B5654A'));
+    assert.ok(neat.includes('<svg') && neat.includes('#2B3A55'));
   });
 });
 

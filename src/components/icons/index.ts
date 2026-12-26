@@ -1,6 +1,7 @@
 /**
  * 圖示／插畫元件庫匯出入口。
- * 通用 UI 圖示、物件圖示、解析器（ItemIcon／LevelIcon）、主題包插畫與英雄小景。
+ * 通用 UI 圖示、物件圖示、解析器（ItemIcon／LevelIcon）、主題包大場景、
+ * 英雄寬幅、關卡縮圖與預覽雙面板。
  */
 
 export type { IconProps, IconComponent } from './shared';
@@ -62,11 +63,23 @@ export {
   LevelIcon,
   resolveItemIcon,
   resolveLevelIcon,
+  resolveItemColor,
   type ItemIconProps,
   type LevelIconProps,
   type ItemLike,
   type LevelLike,
 } from './resolvers';
 
-// 主題包插畫與英雄小景
-export { PackArt, HeroStudyScene, type PackArtProps } from './art';
+// 主題包大場景、英雄寬幅、關卡縮圖與預覽雙面板
+export {
+  PackArt,
+  PackSceneArt,
+  HeroStudyScene,
+  LevelArtCluster,
+  ScatterPreviewArt,
+  NeatPreviewArt,
+  type PackArtProps,
+  type PackSceneArtProps,
+  type LevelArtClusterProps,
+  type ScenePalette,
+} from './art';
