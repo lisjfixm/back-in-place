@@ -90,3 +90,39 @@ export function disposeCachedMaterials(): void {
   materialCache.forEach((mat) => mat.dispose());
   materialCache.clear();
 }
+
+/**
+ * 共享幾何快取：同款造型、同尺寸分級、同 footprint 尺寸的重複件共用一份 BufferGeometry，
+ * 降低幾何建構與 GPU 上傳開銷（GDD 13.5 效能預算）。key 由呼叫端組成，
+ * 需含 meshId＋尺寸分級＋footprint 尺寸；差異化造型不走此快取。
+ */
+const geometryCache = new Map<string, THREE.BufferGeometry>();
+
+/** 依 key 取回共享幾何；不存在時以工廠函式建立並入快取 */
+export function cachedGeometry(key: string, factory: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let geo = geometryCache.get(key);
+  if (!geo) {
+    geo = factory();
+    geometryCache.set(key, geo);
+  }
+  return geo;
+}
+
+/** 快取內共享幾何筆數（觀測／測試用） */
+export function cachedGeometryCount(): number {
+  return geometryCache.size;
+}
+
+/** 該幾何是否為共享快取內的幾何（dispose 路徑據此避免重複釋放） */
+export function isCachedGeometry(geo: THREE.BufferGeometry): boolean {
+  for (const g of geometryCache.values()) {
+    if (g === geo) return true;
+  }
+  return false;
+}
+
+/** 釋放快取內共享幾何（關卡切換時由渲染器統一調用） */
+export function disposeCachedGeometries(): void {
+  geometryCache.forEach((geo) => geo.dispose());
+  geometryCache.clear();
+}

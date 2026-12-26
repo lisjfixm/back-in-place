@@ -3,7 +3,8 @@ import { STUDY_PALETTE } from './palette';
 
 /**
  * 過關慶祝粒子層（GDD 6.5）：低強度暖色光點，由物件位置上浮散開，
- * 約 600ms ease-out 上浮。共享一份小幾何與一份材質；單次慶祝 24–40 顆；
+ * 約 600ms ease-out 上浮。粒子為 `THREE.Sprite` billboard，永遠面向相機，
+ * 避免平面側角縮成線；共享一份 SpriteMaterial，單次慶祝 24–40 顆；
  * `enabled=false` 時不生成任何粒子。關卡切換時隨場景一併 dispose。
  */
 
@@ -18,14 +19,14 @@ export const PARTICLE = {
   riseSpeed: 0.35,
   /** 水平散開速度上限（公尺／秒） */
   drift: 0.08,
-  /** 粒子幾何邊長（公尺） */
+  /** 粒子初始邊長（公尺，Sprite 縮放基準） */
   size: 0.02,
   /** 暖色光點顏色（GDD 6.5 過場轉暖） */
   color: STUDY_PALETTE.accent,
 } as const;
 
 type Particle = {
-  mesh: THREE.Mesh;
+  sprite: THREE.Sprite;
   velocity: THREE.Vector3;
   life: number;
   maxLife: number;
@@ -41,14 +42,13 @@ export type ParticleSpawnOpts = {
 export class ParticleLayer {
   private scene: THREE.Scene | null;
   private readonly group = new THREE.Group();
-  private readonly geo: THREE.PlaneGeometry;
-  private readonly mat: THREE.MeshBasicMaterial;
+  private readonly mat: THREE.SpriteMaterial;
   private particles: Particle[] = [];
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    this.geo = new THREE.PlaneGeometry(PARTICLE.size, PARTICLE.size);
-    this.mat = new THREE.MeshBasicMaterial({
+    // 共享一份 SpriteMaterial：billboard 樣式、透明度與顏色全層一致
+    this.mat = new THREE.SpriteMaterial({
       color: new THREE.Color(PARTICLE.color),
       transparent: true,
       opacity: 0.7,
@@ -69,8 +69,9 @@ export class ParticleLayer {
     origins.forEach((origin) => {
       for (let i = 0; i < per; i += 1) {
         if (this.particles.length >= PARTICLE.maxCount) return;
-        const mesh = new THREE.Mesh(this.geo, this.mat);
-        mesh.position.set(origin.x, origin.y, origin.z);
+        const sprite = new THREE.Sprite(this.mat);
+        sprite.position.set(origin.x, origin.y, origin.z);
+        sprite.scale.setScalar(PARTICLE.size);
         const angle = Math.random() * Math.PI * 2;
         const speed = PARTICLE.drift * (0.3 + Math.random() * 0.7);
         const velocity = new THREE.Vector3(
@@ -78,8 +79,8 @@ export class ParticleLayer {
           PARTICLE.riseSpeed * (0.6 + Math.random() * 0.4),
           Math.sin(angle) * speed,
         );
-        this.group.add(mesh);
-        this.particles.push({ mesh, velocity, life: 0, maxLife: PARTICLE.lifetime });
+        this.group.add(sprite);
+        this.particles.push({ sprite, velocity, life: 0, maxLife: PARTICLE.lifetime });
       }
     });
   }
@@ -91,15 +92,15 @@ export class ParticleLayer {
       p.life += dt;
       const t = p.life / p.maxLife;
       if (t >= 1) {
-        this.group.remove(p.mesh);
+        this.group.remove(p.sprite);
         this.particles.splice(i, 1);
         continue;
       }
       const rise = 1 - Math.pow(1 - t, 3);
-      p.mesh.position.x += p.velocity.x * dt;
-      p.mesh.position.y += p.velocity.y * rise * dt;
-      p.mesh.position.z += p.velocity.z * dt;
-      p.mesh.scale.setScalar(1 - t * 0.6);
+      p.sprite.position.x += p.velocity.x * dt;
+      p.sprite.position.y += p.velocity.y * rise * dt;
+      p.sprite.position.z += p.velocity.z * dt;
+      p.sprite.scale.setScalar(PARTICLE.size * (1 - t * 0.6));
     }
   }
 
@@ -108,11 +109,10 @@ export class ParticleLayer {
     return this.particles.length;
   }
 
-  /** 釋放群組、共享幾何與材質，並從場景移除 */
+  /** 釋放群組與共享材質，並從場景移除；重複呼叫不拋錯 */
   dispose(): void {
     this.scene?.remove(this.group);
     this.particles = [];
-    this.geo.dispose();
     this.mat.dispose();
     this.scene = null;
   }

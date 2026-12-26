@@ -40,3 +40,18 @@ test('audioBus 單例：無 ctx 時播放與啟停皆不拋錯', () => {
   // 單例 dispose 後仍須可再呼叫（上層重複初始化路徑）
   assert.doesNotThrow(() => audioBus.dispose());
 });
+
+test('BGM 路徑不再持有 setInterval 計時器欄位（改緩衝循環）', () => {
+  const manager = new AudioManager();
+  const ownKeys = Object.getOwnPropertyNames(manager);
+  for (const legacy of ['ambientTimer', 'ambientPlucks', 'arpStep']) {
+    assert.ok(!ownKeys.includes(legacy), `不應再保留舊欄位 ${legacy}`);
+  }
+  // 不得有任何名稱含 interval 的自有欄位（duckTimer 為 setTimeout，允許保留）
+  assert.ok(!ownKeys.some((k) => /interval/i.test(k)), 'BGM 不得持有 interval 計時器');
+  assert.doesNotThrow(() => {
+    manager.startMusicAmbient();
+    manager.stopMusicAmbient();
+    manager.dispose();
+  });
+});

@@ -6,6 +6,13 @@ import { buildRoom, type Surface } from '../modules/visual/roomBuilder';
 import { buildItemMesh } from '../modules/visual/itemBuilder';
 import { MotionController, MOTION, breathFactor } from '../modules/visual/tween';
 import { ParticleLayer, PARTICLE } from '../modules/visual/particles';
+import {
+  cachedGeometryCount,
+  disposeCachedGeometries,
+} from '../modules/visual/palette';
+import { SceneRenderer } from '../modules/SceneRenderer';
+import { validateLevel } from '../schema/level.schema';
+import { makeItem } from './fixtures';
 import { level as level11 } from '../data/packs/study/levels/level-1-1';
 import { level as level12 } from '../data/packs/study/levels/level-1-2';
 import { level as level13 } from '../data/packs/study/levels/level-1-3';
@@ -340,5 +347,161 @@ describe('慶祝粒子層（GDD 6.5）', () => {
     layer.dispose();
     layer.dispose();
     assert.equal(layer.activeCount, 0);
+  });
+});
+
+describe('粒子 billboard（Sprite 永遠面向相機）', () => {
+  it('粒子物件為 THREE.Sprite，材質為 SpriteMaterial，共享一份材質', () => {
+    const scene = new THREE.Scene();
+    const layer = new ParticleLayer(scene);
+    layer.spawn([{ x: 0, y: 1, z: 0 }, { x: 0.2, y: 1.2, z: -0.1 }], { enabled: true, count: 30 });
+    assert.ok(layer.activeCount >= PARTICLE.minCount);
+    const sprites: THREE.Sprite[] = [];
+    scene.traverse((o) => {
+      if (o instanceof THREE.Sprite) sprites.push(o);
+    });
+    assert.ok(sprites.length > 0, '應生成 Sprite 粒子');
+    const materials = new Set<THREE.SpriteMaterial>();
+    for (const s of sprites) {
+      assert.ok(s instanceof THREE.Sprite);
+      assert.ok(s.material instanceof THREE.SpriteMaterial);
+      materials.add(s.material);
+    }
+    assert.equal(materials.size, 1, '全層應共享同一份 SpriteMaterial');
+    layer.dispose();
+    layer.dispose();
+    assert.equal(layer.activeCount, 0);
+  });
+
+  it('粒子隨壽命收縮縮放，過期移除', () => {
+    const scene = new THREE.Scene();
+    const layer = new ParticleLayer(scene);
+    layer.spawn([{ x: 0, y: 1, z: 0 }], { enabled: true, count: 24 });
+    const first = () => {
+      let sprite: THREE.Sprite | undefined;
+      scene.traverse((o) => { if (o instanceof THREE.Sprite && !sprite) sprite = o; });
+      return sprite;
+    };
+    const start = first();
+    assert.ok(start);
+    assert.ok(start.scale.x > 0);
+    let t = 0;
+    while (t < PARTICLE.lifetime + 0.1) {
+      layer.update(0.016);
+      t += 0.016;
+    }
+    assert.equal(layer.activeCount, 0);
+    layer.dispose();
+  });
+});
+
+describe('狀態件動畫參數（item.anim 資料驅動）', () => {
+  function statefulItem(meshId: string, anim: Item['anim']): Item {
+    return makeItem({
+      asset: { kind: 'procedural', id: 'asset-x', meshId },
+      size: { tier: 'S', footprint: { w: 0.12, d: 0.1, h: 0.16 } },
+      stateful: true,
+      anim,
+    });
+  }
+
+  it('抽屜：anim.drawerOut／duration 覆寫預設值並寫入 userData', () => {
+    const built = buildItemMesh(statefulItem('drawer-box', { drawerOut: 0.2, duration: 0.18 }));
+    assert.ok(built.stateful);
+    assert.equal(built.stateful.kind, 'drawer');
+    assert.equal(Number(built.stateful.panel.userData.openZ), 0.2);
+    assert.equal(Number(built.stateful.panel.userData.duration), 0.18);
+  });
+
+  it('盒蓋：anim.lidOpen／damping／duration 覆寫並寫入鉸鏈 userData', () => {
+    const built = buildItemMesh(statefulItem('box-lid', { lidOpen: -1.4, damping: 0.6, duration: 0.12 }));
+    assert.ok(built.stateful);
+    assert.ok(built.stateful.hinge);
+    assert.equal(Number(built.stateful.hinge?.userData.openAngle), -1.4);
+    assert.equal(Number(built.stateful.hinge?.userData.damping), 0.6);
+    assert.equal(Number(built.stateful.panel.userData.duration), 0.12);
+  });
+
+  it('窗簾：anim.curtainOpenX 覆寫收攏偏移', () => {
+    const built = buildItemMesh(statefulItem('curtain-panel', { curtainOpenX: -0.3, duration: 0.15 }));
+    assert.ok(built.stateful);
+    assert.equal(built.stateful.kind, 'curtain');
+    assert.equal(Number(built.stateful.panel.userData.openX), -0.3);
+    assert.equal(Number(built.stateful.panel.userData.duration), 0.15);
+  });
+
+  it('未填 anim 時回程式內預設值', () => {
+    const drawer = buildItemMesh(statefulItem('drawer-box', undefined));
+    assert.equal(Number(drawer.stateful?.panel.userData.openZ), 0.1);
+    assert.equal(Number(drawer.stateful?.panel.userData.duration), MOTION.panelDuration);
+
+    const lid = buildItemMesh(statefulItem('box-lid', undefined));
+    assert.equal(Number(lid.stateful?.hinge?.userData.openAngle), -1.15);
+    assert.equal(Number(lid.stateful?.hinge?.userData.damping), 0);
+
+    const curtain = buildItemMesh(statefulItem('curtain-panel', undefined));
+    assert.ok(Math.abs(Number(curtain.stateful?.panel.userData.openX) - -0.12 * 0.55) < 1e-9);
+  });
+});
+
+describe('共享幾何快取與生命週期', () => {
+  function collectGeometries(built: ReturnType<typeof buildItemMesh>): THREE.BufferGeometry[] {
+    const geos: THREE.BufferGeometry[] = [];
+    built.group.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.geometry) geos.push(o.geometry);
+    });
+    return geos;
+  }
+
+  it('同尺寸分級同款 Item 共享至少一份幾何實例', () => {
+    const a = buildItemMesh(makeItem({
+      asset: { kind: 'procedural', id: 'g', meshId: 'book-box' },
+      size: { tier: 'S', footprint: { w: 0.12, d: 0.1, h: 0.16 } },
+    }));
+    const b = buildItemMesh(makeItem({
+      asset: { kind: 'procedural', id: 'g', meshId: 'book-box' },
+      size: { tier: 'S', footprint: { w: 0.12, d: 0.1, h: 0.16 } },
+    }));
+    const ga = collectGeometries(a);
+    const gb = collectGeometries(b);
+    const shared = ga.find((x) => gb.includes(x));
+    assert.ok(shared, '兩個同款同尺寸書本應共享幾何');
+    assert.ok(cachedGeometryCount() > 0);
+  });
+
+  it('SceneRenderer.dispose 後共享幾何快取清空，重複 dispose 不拋錯', () => {
+    buildItemMesh(makeItem({
+      asset: { kind: 'procedural', id: 'g', meshId: 'book-box' },
+      size: { tier: 'S', footprint: { w: 0.12, d: 0.1, h: 0.16 } },
+    }));
+    assert.ok(cachedGeometryCount() > 0);
+    const renderer = new SceneRenderer({} as HTMLCanvasElement);
+    renderer.dispose();
+    assert.equal(cachedGeometryCount(), 0);
+    renderer.dispose();
+  });
+});
+
+describe('anim 欄位 schema 校驗', () => {
+  it('含 anim 覆寫與不含 anim 的關卡皆可解析', () => {
+    const withAnim = structuredClone(level11);
+    withAnim.items[0].anim = { drawerOut: 0.2, duration: 0.16, damping: 0.3 };
+    const r1 = validateLevel(withAnim);
+    assert.equal(r1.ok, true);
+
+    const r2 = validateLevel(structuredClone(level11));
+    assert.equal(r2.ok, true);
+  });
+
+  it('超出邊界的 anim 數值校驗失敗', () => {
+    const bad = structuredClone(level11);
+    bad.items[0].anim = { duration: 0.5 };
+    const r = validateLevel(bad);
+    assert.equal(r.ok, false);
+
+    const badDamping = structuredClone(level11);
+    badDamping.items[0].anim = { damping: 1.5 };
+    const r2 = validateLevel(badDamping);
+    assert.equal(r2.ok, false);
   });
 });

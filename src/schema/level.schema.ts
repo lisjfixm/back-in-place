@@ -59,6 +59,15 @@ const itemStateSchema = z.object({
   state: z.string().optional(),
 });
 
+/** 狀態件動畫參數覆寫（可選；缺省沿用程式內預設） */
+const itemAnimSchema = z.object({
+  drawerOut: z.number().nonnegative().optional(),
+  lidOpen: z.number().min(-2.4).max(0).optional(),
+  curtainOpenX: z.number().optional(),
+  duration: z.number().min(0.12).max(0.18).optional(),
+  damping: z.number().min(0).max(1).optional(),
+});
+
 const distractorSchema = z.object({
   isDistractor: z.boolean(),
   kind: z.enum(['nearMatch', 'intruder', 'fixed']).optional(),
@@ -113,6 +122,7 @@ export const itemSchema = z.object({
   cable: z.boolean().optional(),
   visual: z.object({ source: z.string(), asset: z.string(), palette: z.array(z.string()), meshId: z.string() }).optional(),
   validation: z.object({ snapRadius: z.number(), angleTol: z.number(), slotStrict: z.boolean() }).optional(),
+  anim: itemAnimSchema.optional(),
   source: z.string().optional(),
 });
 

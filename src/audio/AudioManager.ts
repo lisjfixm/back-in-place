@@ -157,10 +157,10 @@ export class AudioManager {
   private musicMuted = false;
   private lastPlayAt = new Map<SfxEventId, { at: number; count: number }>();
   private ambientPad: { osc: OscillatorNode; gain: GainNode }[] = [];
-  private ambientPlucks: OscillatorNode[] = [];
-  private ambientTimer: number | null = null;
+  private ambientArpSource: AudioBufferSourceNode | null = null;
+  private ambientArpFilter: BiquadFilterNode | null = null;
+  private ambientArpGain: GainNode | null = null;
   private ambientStarted = false;
-  private arpStep = 0;
   private duckTimer: number | null = null;
 
   /** 首次互動時呼叫，解鎖 AudioContext；失敗保持靜音不彈錯 */
@@ -334,6 +334,41 @@ export class AudioManager {
     }, 600);
   }
 
+  /**
+   * 把一小段分解和弦離線渲染進 AudioBuffer。
+   * 節奏取決於 buffer 取樣長度（70 BPM 八分音符 × 4 音），循環時無計時器漂移。
+   */
+  private buildAmbientArpBuffer(): AudioBuffer | null {
+    if (!this.ctx) return null;
+    const sampleRate = this.ctx.sampleRate;
+    const cycleSec = AMBIENT_EIGHTH_SEC * AMBIENT_ARP_FREQ.length;
+    const length = Math.max(1, Math.floor(sampleRate * cycleSec));
+    const buffer = this.ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+    const attackSec = 0.02;
+    const decaySec = 0.35;
+    const peak = 0.1;
+    AMBIENT_ARP_FREQ.forEach((freq, i) => {
+      const startSample = Math.floor(i * AMBIENT_EIGHTH_SEC * sampleRate);
+      for (let s = startSample; s < length; s += 1) {
+        const t = (s - startSample) / sampleRate;
+        let env: number;
+        if (t < attackSec) {
+          env = peak * (t / attackSec);
+        } else if (t < decaySec) {
+          env = peak * (1 - (t - attackSec) / (decaySec - attackSec));
+        } else {
+          break;
+        }
+        const phase = 2 * Math.PI * freq * t;
+        // 三角波近似，貼近原 pluck 音色
+        const tri = (2 / Math.PI) * Math.asin(Math.sin(phase));
+        data[s] += tri * env;
+      }
+    });
+    return buffer;
+  }
+
   /** BGM 氛圍循環：鋪底長音和弦＋分解和弦點綴，音量明顯低於 SFX，走 music 匯 */
   startMusicAmbient(): void {
     if (!this.ctx || this.ambientStarted) return;
@@ -355,68 +390,54 @@ export class AudioManager {
       this.ambientPad.push({ osc, gain });
     });
 
-    // 第二層：分解和弦點綴，70 BPM 八分音符節奏循環
-    const schedulePluck = () => {
-      if (!this.ctx) return;
-      const note = AMBIENT_ARP_FREQ[this.arpStep % AMBIENT_ARP_FREQ.length];
-      this.arpStep += 1;
-      this.playAmbientPluck(note);
-    };
-    schedulePluck();
-    this.ambientTimer = window.setInterval(schedulePluck, AMBIENT_EIGHTH_SEC * 1000);
-  }
-
-  private playAmbientPluck(freq: number): void {
-    const ctx = this.ctx;
-    const music = this.buses.get('music');
-    if (!ctx || !music) return;
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.value = freq;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 1400;
-    const gain = ctx.createGain();
-    const now = ctx.currentTime;
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(0.1, now + 0.02);
-    gain.gain.linearRampToValueAtTime(0, now + 0.35);
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(music);
-    osc.start(now);
-    osc.stop(now + 0.4);
-    this.ambientPlucks.push(osc);
-    osc.onended = () => {
-      osc.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-      this.ambientPlucks = this.ambientPlucks.filter((o) => o !== osc);
-    };
+    // 第二層：分解和弦點綴；預先渲染成緩衝循環播放，不用 setInterval 排程，避免節拍漂移
+    const arpBuffer = this.buildAmbientArpBuffer();
+    if (arpBuffer) {
+      const source = ctx.createBufferSource();
+      source.buffer = arpBuffer;
+      source.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1400;
+      const gain = ctx.createGain();
+      gain.gain.value = 1;
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(music);
+      source.start();
+      this.ambientArpSource = source;
+      this.ambientArpFilter = filter;
+      this.ambientArpGain = gain;
+    }
   }
 
   stopMusicAmbient(): void {
-    if (this.ambientTimer !== null) {
-      window.clearInterval(this.ambientTimer);
-      this.ambientTimer = null;
+    if (this.ambientArpSource) {
+      try {
+        this.ambientArpSource.stop();
+      } catch {
+        // 已停止的循環節點忽略
+      }
+      this.ambientArpSource.disconnect();
+      this.ambientArpSource.buffer = null;
     }
+    this.ambientArpFilter?.disconnect();
+    this.ambientArpGain?.disconnect();
+    this.ambientArpSource = null;
+    this.ambientArpFilter = null;
+    this.ambientArpGain = null;
+
     this.ambientPad.forEach(({ osc, gain }) => {
-      osc.stop();
-      osc.disconnect();
-      gain.disconnect();
-    });
-    this.ambientPad = [];
-    this.ambientPlucks.forEach((osc) => {
       try {
         osc.stop();
       } catch {
         // 已停止的振盪器忽略
       }
       osc.disconnect();
+      gain.disconnect();
     });
-    this.ambientPlucks = [];
+    this.ambientPad = [];
     this.ambientStarted = false;
-    this.arpStep = 0;
   }
 
   /** 相容舊方法名：內部轉接至氛圍循環 */

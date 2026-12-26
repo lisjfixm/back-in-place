@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { useGameStore } from '../state/useGameStore';
-import { defaultSaveData } from '../state/save.types';
+import { defaultSaveData, type DraftState } from '../state/save.types';
 import { SIDEBAR_CAPACITY } from '../modules/InventoryController';
 import type { Level } from '../types';
 
@@ -197,4 +197,100 @@ test('Undo：撤回時還原暫存欄旗標與格位', () => {
   assert.ok(item);
   assert.equal(item.inSidebar, false);
   assert.equal(item.sidebarSlot, undefined);
+});
+
+test('Undo：撤回還原暫存欄時保留原始索引', () => {
+  resetStore();
+  const actions = useGameStore.getState().actions;
+  actions.loadLevel(makeLevelWithIds(['a', 'b']));
+  assert.equal(actions.putToSidebar('a'), true);
+  assert.equal(actions.putToSidebar('b'), true);
+  actions.pushHistory();
+  actions.takeFromSidebar('a');
+  actions.takeFromSidebar('b');
+  assert.equal(actions.undo(), true);
+
+  const a = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'a');
+  const b = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'b');
+  assert.ok(a && b);
+  assert.equal(a.inSidebar, true);
+  assert.equal(a.sidebarSlot, 0);
+  assert.equal(b.inSidebar, true);
+  assert.equal(b.sidebarSlot, 1);
+});
+
+test('Undo：偏好索引被佔用時重配備援格位', () => {
+  resetStore();
+  const actions = useGameStore.getState().actions;
+  actions.loadLevel(makeLevelWithIds(['a', 'b', 'c']));
+  actions.putToSidebar('a');
+  actions.putToSidebar('b');
+  actions.pushHistory();
+  actions.takeFromSidebar('a');
+  actions.takeFromSidebar('b');
+  actions.putToSidebar('c'); // 佔用索引 0
+  assert.equal(actions.undo(), true);
+
+  const a = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'a');
+  const b = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'b');
+  assert.ok(a && b);
+  assert.equal(a.sidebarSlot, 1);
+  assert.equal(b.sidebarSlot, 2);
+});
+
+test('草稿：載入時還原暫存欄原始索引', () => {
+  resetStore();
+  const actions = useGameStore.getState().actions;
+  actions.loadLevel(makeLevelWithIds(['a', 'b']));
+  actions.putToSidebar('a');
+  actions.putToSidebar('b');
+  const draft = actions.saveDraft();
+  actions.takeFromSidebar('a');
+  actions.takeFromSidebar('b');
+  actions.loadDraft(draft);
+
+  const a = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'a');
+  const b = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'b');
+  assert.ok(a && b);
+  assert.equal(a.sidebarSlot, 0);
+  assert.equal(b.sidebarSlot, 1);
+});
+
+test('草稿：舊草稿缺 sidebarSlot 時降級重配，不拋錯', () => {
+  resetStore();
+  const actions = useGameStore.getState().actions;
+  actions.loadLevel(makeLevelWithIds(['a', 'b']));
+  const stale: DraftState = {
+    levelId: 'test-level-multi',
+    packId: 'pack-study',
+    items: [
+      {
+        itemId: 'a',
+        position: { x: 0.3, y: 0.02, z: 0.3 },
+        rotation: { yaw: 0, pitch: 0, roll: 0 },
+        slotId: null,
+        flip: false,
+        state: null,
+        locked: false,
+        inSidebar: true,
+      },
+      {
+        itemId: 'b',
+        position: { x: 0.3, y: 0.02, z: 0.3 },
+        rotation: { yaw: 0, pitch: 0, roll: 0 },
+        slotId: null,
+        flip: false,
+        state: null,
+        locked: false,
+        inSidebar: false,
+      },
+    ],
+    counters: { misses: 0, refViews: 0, hints: 0 },
+    elapsedSec: 0,
+  };
+  assert.doesNotThrow(() => actions.loadDraft(stale));
+  const a = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'a');
+  assert.ok(a);
+  assert.equal(a.inSidebar, true);
+  assert.ok(typeof a.sidebarSlot === 'number' && (a.sidebarSlot ?? -1) >= 0);
 });

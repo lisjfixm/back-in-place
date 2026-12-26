@@ -318,9 +318,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
               inSidebar: snap.inSidebar,
               sidebarSlot: snap.sidebarSlot,
             };
-            // 撤回時同步暫存欄控制器格位
+            // 撤回時同步暫存欄控制器格位；優先保留快照原始索引，被佔用才重配備援
             if (snap.inSidebar) {
-              const slot = inventory.toSidebar(it.id);
+              const slot = inventory.toSidebar(it.id, snap.sidebarSlot);
               if (slot >= 0) restored.sidebarSlot = slot;
             } else {
               inventory.fromSidebar(it.id);
@@ -461,7 +461,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         if (!d) return it;
         let sidebarSlot = d.sidebarSlot;
         if (d.inSidebar) {
-          const slot = inventory.toSidebar(d.itemId);
+          // 優先還原草稿原始索引；索引已被佔用或舊草稿缺欄位時，控制器自動重配備援
+          const slot = inventory.toSidebar(d.itemId, d.sidebarSlot);
           if (slot >= 0) sidebarSlot = slot;
         }
         return {

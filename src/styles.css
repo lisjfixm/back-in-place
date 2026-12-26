@@ -78,6 +78,12 @@ body,
   color: var(--ink);
   border-radius: var(--radius);
   padding: 10px 18px;
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
   font-size: var(--text-body);
   font-family: inherit;
   cursor: pointer;
@@ -449,6 +455,11 @@ body,
   color: var(--ink);
   border-radius: var(--radius-sm);
   padding: 8px 12px;
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: var(--text-small);
   font-family: inherit;
   cursor: pointer;
@@ -593,10 +604,13 @@ body,
   border: 1px solid var(--light-wood);
   background: var(--paper);
   border-radius: var(--radius-sm);
-  padding: 8px;
+  padding: 8px 10px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  text-align: left;
   font-size: var(--text-small);
   font-family: inherit;
-  text-align: left;
   cursor: pointer;
   transition: background 120ms ease-out, border-color 120ms ease-out,
     transform 120ms ease-out;
@@ -832,7 +846,7 @@ body,
   }
 
   .hud-btn {
-    padding: 7px 10px;
+    padding: 8px 10px;
   }
 
   .hud-center {
@@ -847,6 +861,8 @@ body,
     left: 12px;
     bottom: 12px;
     width: auto;
+    max-height: 38vh;
+    overflow-y: auto;
   }
 
   .sidebar-slots {
@@ -855,6 +871,7 @@ body,
   }
 
   .sidebar-item {
-    flex: 1 1 auto;
+    flex: 1 1 44px;
+    min-width: 44px;
   }
 }

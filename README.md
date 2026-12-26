@@ -1,7 +1,7 @@
 # 物歸原位 · Back in Place
 
 3D 休閒整理收納解謎：觀察原樣快照 → 比對亂局 → 把散落物件一一放回原位。
-目前為 v0.3 手感與補殘打磨版：書房包 8 關可從主選單一路玩到結算，程序化 low-poly 房間家具、物件造型、燈光陰影、rAF 補間手感、吸附預覽、彈回軌道、慶祝粒子與氛圍 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
+目前為 v0.4 技術債閉合與手感細節版：書房包 8 關可從主選單一路玩到結算，程序化 low-poly 房間家具、物件造型、燈光陰影、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
 
 ## 啟動方式
 
@@ -20,6 +20,35 @@ npm run dev       # 開發伺服器，埠 3000
 | `npm run lint` | `tsc --noEmit` 型別檢查 |
 | `npm test` | 執行 node:test 邏輯單元測試（tsx --test） |
 | `npm run scan` | 題庫離線掃描：Schema 校驗、件數／槽位／機制盤點 |
+
+## 第五輪：技術債閉合與手感細節（v0.4）
+
+### 粒子 billboard
+
+- 慶祝粒子由平面 `PlaneGeometry + MeshBasicMaterial` 改為 `THREE.Sprite + SpriteMaterial`，永遠面向相機，消除側角縮成線的問題；全層共享一份 SpriteMaterial，數量、壽命、上浮散開速度、壽命收縮與獨立 dispose 行為保留，`settings.particles` 關閉時不生成。
+
+### 狀態件動畫參數資料驅動
+
+- Schema 與型別向後相容新增可選 `anim` 欄位：`drawerOut`（抽屜滑出）、`lidOpen`（盒蓋開角）、`curtainOpenX`（窗簾偏移）、`duration`（面板補間秒數）、`damping`（盒蓋回彈係數）；未填沿用程式預設，舊題庫校驗通過。
+- 盒蓋開合補阻尼：`damping=0` 純 ease-out，`>0` 走 back-out 微過衝後回穩；抽屜／窗簾維持 ease-out，`reduceMotion` 直設端點。歸位判定仍以離散資料狀態為準，不受動畫時長影響。
+
+### 幾何材質共享與生命週期
+
+- 書本／杯盞等重複造型在 S/M/L 尺寸分級內共享快取幾何（key 含 meshId＋尺寸分級＋footprint 尺寸）；差異化造型維持獨立幾何。共享幾何與材質在 `dispose()`／關卡切換時統一釋放，快取清空。
+- 未採用 InstancedMesh：每件有獨立拾取代理、姿態與逐件高亮 emissive，合併 instance 矩陣會破壞拾取、顯隱與 dispose；保留獨立 Mesh、共享底層幾何。
+
+### Undo／草稿暫存欄索引還原
+
+- 歷史快照與草稿保留原始 `sidebarSlot`；undo／載入草稿時該索引仍空閒則直接還原，被其他物件佔用才重配第一個空位，滿格沿用既有備援；舊存檔缺欄位時自動找空位不報錯。
+
+### BGM 排程修正
+
+- 移除 `setInterval` 音符排程：分解和弦四音先離線渲染進一段 AudioBuffer，`BufferSourceNode.loop` 循環播放，消除節拍漂移；鋪底長音維持持續振盪器。70 BPM、music 匯音量低於 SFX、ducking、首次互動解鎖與舊別名保留；停止／dispose 釋放全部 BGM 節點與緩衝。
+
+### 可玩性與觸控回歸
+
+- 8 關資料層審計落成可重跑測試：互動件有相容槽位、槽位有對應物件、干擾物不被接受、rotate／flip 旗標雙向一致、stateful 件 states 合法、座標與 slotId 引用完整、sortKey 同列唯一、pair 左右互補，逐關通過。
+- 按鈕／HUD 按鈕／暫存欄件最小觸控熱區 ≥44 CSS px；手機直式下暫存欄底部可換行可滾動，HUD 不遮舞台；reduceMotion 與靜音路徑無回歸。
 
 ## 第四輪：手感與補殘打磨（v0.3）
 
@@ -127,16 +156,15 @@ npm run dev       # 開發伺服器，埠 3000
 
 ## 尚未實作（Stub）
 
-- 物件級幾何共享尚未做：書本／杯盞 footprint 各異，幾何仍逐件建立；後續可在尺寸分級（S/M/L）內再做幾何快取或 InstancedMesh。
-- 狀態件開角／滑出距離為程式內預設值，尚未由題庫狀態參數覆寫；盒蓋僅翻轉、無開合阻尼細節。
-- 粒子目前用平面幾何（非 billboard），側角下會縮成線；如需全角度可改 `Sprite`／`SpriteMaterial`。
-- BGM 調度用 `setInterval`（非 sample-accurate lookahead）；實際配樂替換時可再換同步策略。
-- Undo 還原暫存欄格位時由控制器重新分配自由格位，不保證回到撤回前的精確索引。
+- 幾何共享目前覆蓋 box／cylinder／sphere；torus（杯把／指環）、cone（筆尖）、plane（窗簾／鏡面／地毯）、錶針仍逐件建立，後續可納入快取。
+- 物件材質仍逐件獨立（高亮 emissive 直接 mutation 會誤耦合共享材質）；若要做材質共享，需先把高亮改為逐件覆寫疊加。
+- 旋轉判定目前只覆蓋 yaw；題庫部分亂局誤差落在 roll／pitch，下一輪需在 runtime 決定旋轉步進軸向或校正亂局軸向。
+- 盒蓋 back-out 過衝係數為經驗值，需 headful 實機手感校準；真實 draw call／三角形數需有顯示環境讀 `renderer.info.render` 對比。
 - GLB 模型載入、其餘四包＋浴室題庫、多語切換、排行、PWA 打包、雲存檔：本輪範圍外。
 
 ## 環境說明
 
-驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（128 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
+驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（218 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
 執行期 WebGL 上下文初始化失敗屬環境限制，不視為程式碼 bug；舞台掛載失敗時畫面顯示友善提示。
 
 ## 目錄概覽

@@ -166,6 +166,23 @@ export type ItemValidation = {
   slotStrict: boolean;
 };
 
+/**
+ * 狀態件動畫參數覆寫（可選；缺省沿用程式內預設）。
+ * 僅作用於視覺動畫軌跡；歸位判定仍以離散 state 為準，不受時長影響。
+ */
+export type ItemAnim = {
+  /** 抽屜滑出距離（公尺，非負） */
+  drawerOut?: number;
+  /** 盒蓋開角（弧度，繞鉸鏈 x 軸；負角向下翻開） */
+  lidOpen?: number;
+  /** 窗簾收攏偏移（公尺，沿 x 軸） */
+  curtainOpenX?: number;
+  /** 面板補間時長（秒，區間 0.12–0.18） */
+  duration?: number;
+  /** 盒蓋過衝回彈係數（0–1；0＝純 ease-out，>0 微過衝後回穩）；僅作用盒蓋 */
+  damping?: number;
+};
+
 /** 視覺來源（v1.1+ 素材產線預留） */
 export type ItemVisual = {
   source: string;
@@ -216,6 +233,8 @@ export type Item = {
   cable?: boolean;
   visual?: ItemVisual;
   validation?: ItemValidation;
+  /** 狀態件動畫參數覆寫（可選，預設見 SceneRenderer／itemBuilder） */
+  anim?: ItemAnim;
   source?: string;
 };
 

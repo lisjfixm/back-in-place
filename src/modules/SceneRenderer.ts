@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import type { Euler, Level, Slot, Vec3 } from '../types';
 import type { RuntimeItem } from '../state/runtime.types';
-import { STUDY_PALETTE, standardMaterial, disposeCachedMaterials } from './visual/palette';
+import {
+  STUDY_PALETTE,
+  standardMaterial,
+  disposeCachedMaterials,
+  disposeCachedGeometries,
+  isCachedGeometry,
+} from './visual/palette';
 import { buildRoom, type Surface } from './visual/roomBuilder';
 import { buildItemMesh, type Anchor, type BuiltItem, type PanelKind } from './visual/itemBuilder';
 import { MotionController, MOTION, breathFactor, type Easing, type MotionState } from './visual/tween';
@@ -35,21 +41,30 @@ type SlotEntry = {
   slotType?: Slot['slotType'];
 };
 
-/** 狀態件面板補間：離散開合對應軌跡起訖，ease-out 150ms */
+/** 狀態件面板補間：離散開合對應軌跡起訖；抽屜／窗簾 ease-out，盒蓋可帶過衝回彈 */
 type PanelAnim = {
   kind: PanelKind;
   from: number;
   to: number;
   elapsed: number;
   duration: number;
+  /** 盒蓋過衝回彈係數（0＝純 ease-out）；僅作用盒蓋 */
+  damping: number;
 };
 
 const SLOT_NORMAL_COLOR = '#cdbf9f';
 const SLOT_HINT_COLOR = STUDY_PALETTE.success;
-/** 抽屜滑出距離（公尺） */
+/** 抽屜滑出距離預設（公尺；item.anim.drawerOut 可覆寫） */
 const PANEL_DRAWER_OPEN = 0.1;
-/** 盒蓋翻轉開角（弧度，繞鉸鏈 x 軸） */
+/** 盒蓋翻轉開角預設（弧度，繞鉸鏈 x 軸；item.anim.lidOpen 可覆寫） */
 const PANEL_LID_OPEN = -1.15;
+
+/** 盒蓋緩動：damping=0 純 ease-out；>0 走 back-out 微過衝後回穩 */
+function lidEase(t: number, damping: number): number {
+  if (damping <= 0) return 1 - Math.pow(1 - t, 3);
+  const s = 1.70158 * damping;
+  return 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2);
+}
 
 export class SceneRenderer {
   private renderer: THREE.WebGLRenderer | null = null;
@@ -247,25 +262,27 @@ export class SceneRenderer {
     if (!sf) return;
     const open = state === 'open' || state === 'leveled';
     const target = this.panelTarget(sf, open);
+    const panelDuration = Number(sf.panel.userData.duration ?? MOTION.panelDuration);
+    const damping = sf.kind === 'lid' && sf.hinge ? Number(sf.hinge.userData.damping ?? 0) : 0;
     const existing = this.panels.get(itemId);
     if (!existing) {
       // 首次套用：直設端點，不補間
       this.applyPanelValue(entry, sf.kind, target);
-      this.panels.set(itemId, { kind: sf.kind, from: target, to: target, elapsed: 0, duration: MOTION.panelDuration });
+      this.panels.set(itemId, { kind: sf.kind, from: target, to: target, elapsed: 0, duration: panelDuration, damping });
       return;
     }
     const current = this.currentPanelValue(entry, sf);
-    const duration = this.reduceMotion ? 0 : MOTION.panelDuration;
-    this.panels.set(itemId, { kind: sf.kind, from: current, to: target, elapsed: 0, duration });
+    const duration = this.reduceMotion ? 0 : panelDuration;
+    this.panels.set(itemId, { kind: sf.kind, from: current, to: target, elapsed: 0, duration, damping });
   }
 
-  /** 各種面板開合目標值（抽屜 z 偏移／盒蓋鉸鏈角／窗簾 x 偏移） */
+  /** 各種面板開合目標值（抽屜 z 偏移／盒蓋鉸鏈角／窗簾 x 偏移）；優先取 anim 覆寫值 */
   private panelTarget(sf: NonNullable<BuiltItem['stateful']>, open: boolean): number {
     switch (sf.kind) {
       case 'drawer':
-        return open ? PANEL_DRAWER_OPEN : 0;
+        return open ? Number(sf.panel.userData.openZ ?? PANEL_DRAWER_OPEN) : 0;
       case 'lid':
-        return open ? PANEL_LID_OPEN : 0;
+        return open ? Number(sf.hinge?.userData.openAngle ?? PANEL_LID_OPEN) : 0;
       case 'curtain':
         return open ? Number(sf.panel.userData.openX ?? 0) : 0;
     }
@@ -294,14 +311,14 @@ export class SceneRenderer {
     }
   }
 
-  /** 逐幀推進狀態件面板補間（ease-out） */
+  /** 逐幀推進狀態件面板補間；抽屜／窗簾 ease-out，盒蓋依 damping 可微過衝回彈 */
   private updatePanels(dt: number): void {
     this.panels.forEach((anim, id) => {
       const entry = this.items.get(id);
       if (!entry) return;
       anim.elapsed += dt;
       const t = Math.min(1, anim.duration <= 0 ? 1 : anim.elapsed / anim.duration);
-      const k = 1 - Math.pow(1 - t, 3);
+      const k = anim.kind === 'lid' ? lidEase(t, anim.damping) : 1 - Math.pow(1 - t, 3);
       this.applyPanelValue(entry, anim.kind, anim.from + (anim.to - anim.from) * k);
     });
   }
@@ -535,7 +552,8 @@ export class SceneRenderer {
     this.hiddenIds.clear();
     this.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        obj.geometry?.dispose();
+        // 共享快取幾何統一由 disposeCachedGeometries 釋放，此處略過避免重複 dispose
+        if (obj.geometry && !isCachedGeometry(obj.geometry)) obj.geometry.dispose();
         const mat = obj.material;
         if (Array.isArray(mat)) mat.forEach((m) => disposeMaterial(m));
         else disposeMaterial(mat);
@@ -546,6 +564,7 @@ export class SceneRenderer {
     this.roomSurfaces = [];
     this.motion.clear();
     disposeCachedMaterials();
+    disposeCachedGeometries();
     if (this.renderer) {
       this.renderer.dispose();
       this.renderer = null;
