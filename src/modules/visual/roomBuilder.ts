@@ -243,8 +243,8 @@ function buildPlinths(group: THREE.Group, fixed: Item[], surfaces: Surface[]): v
   plinthItems.forEach((it) => {
     const fp = it.size?.footprint ?? { w: 0.2, d: 0.2, h: 0.2 };
     const board = box(fp.w + 0.12, 0.03, fp.d + 0.1, STUDY_PALETTE.lightWood);
-    board.position.set(it.home.position.x, it.home.position.y - fp.h / 2 - 0.015, it.home.position.z);
+    board.position.set(it.home.position.x, it.home.position.y - 0.015, it.home.position.z);
     group.add(board);
-    surfaces.push({ x: it.home.position.x, y: it.home.position.y - fp.h / 2, z: it.home.position.z, kind: 'plinth' });
+    surfaces.push({ x: it.home.position.x, y: it.home.position.y, z: it.home.position.z, kind: 'plinth' });
   });
 }

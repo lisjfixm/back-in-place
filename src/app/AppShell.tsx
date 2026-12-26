@@ -56,7 +56,7 @@ export default function AppShell() {
   }, [settings, draft, progress, collection, stats, persist]);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${settings.reduceMotion ? ' reduce-motion' : ''}`}>
       {screen === 'menu' && <MainMenu />}
       {screen === 'packs' && <PackMenu />}
       {screen === 'levels' && <LevelSelect />}

@@ -1,7 +1,8 @@
 import { useGameStore } from '../../state/useGameStore';
 import { getPack, levelsOfPack } from '../../data/registry';
 import { isLevelUnlocked } from '../../utils/access';
-import { formatTime, starLabel } from '../../utils/format';
+import { formatTime } from '../../utils/format';
+import StarRating from '../../components/StarRating';
 import { playSfx } from '../../audio/audioBus';
 
 /**
@@ -55,16 +56,18 @@ export default function LevelSelect() {
               <div className="level-card-index">{level.index}</div>
               <div className="level-card-body">
                 <div className="level-card-title">{level.title.zh}</div>
-                <div className="level-card-stars">{starLabel(record?.stars ?? 0)}</div>
+                <div className="level-card-stars">
+                  <StarRating stars={record?.stars ?? 0} max={3} size={18} />
+                </div>
                 <div className="level-card-meta">
                   {record ? (
                     <>
-                      <span>最佳時間 {formatTime(record.bestTimeSec)}</span>
-                      <span>誤觸 {record.bestMisses}</span>
-                      <span>提示 {record.bestHints}</span>
+                      <span className="level-card-meta-item">最佳時間 {formatTime(record.bestTimeSec)}</span>
+                      <span className="level-card-meta-item">誤觸 {record.bestMisses}</span>
+                      <span className="level-card-meta-item">提示 {record.bestHints}</span>
                     </>
                   ) : (
-                    <span>{unlocked ? '尚未通關' : '未解鎖'}</span>
+                    <span className="level-card-meta-item">{unlocked ? '尚未通關' : '未解鎖'}</span>
                   )}
                 </div>
               </div>

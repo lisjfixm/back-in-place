@@ -232,8 +232,8 @@ export const level: Level = {
       stateful: false,
       interactable: false,
       distractor: { isDistractor: true, kind: 'fixed', reason: '原樣即正確，不可拖動' },
-      home: { position: { x: -1.0, y: 0.06, z: 1.4 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, flip: false },
-      scrambled: { position: { x: -1.0, y: 0.06, z: 1.4 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, flip: false },
+      home: { position: { x: -1.0, y: 0.02, z: 1.4 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, flip: false },
+      scrambled: { position: { x: -1.0, y: 0.02, z: 1.4 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, flip: false },
     },
     {
       id: 'study-rug',

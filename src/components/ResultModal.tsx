@@ -2,7 +2,8 @@ import { useEffect } from 'react';
 import { useGameStore } from '../state/useGameStore';
 import { levelsOfPack, getLevel } from '../data/registry';
 import { nextLevelOf } from '../utils/access';
-import { formatTime, starLabel } from '../utils/format';
+import { formatTime } from '../utils/format';
+import StarRating from './StarRating';
 import { playSfx } from '../audio/audioBus';
 
 /**
@@ -48,7 +49,9 @@ export default function ResultModal() {
     <div className="modal-overlay">
       <div className="modal result-modal" role="dialog" aria-label="結算">
         <h3 className="modal-title">整理完成</h3>
-        <div className="result-stars">{starLabel(result.stars)}</div>
+        <div className="result-stars">
+          <StarRating stars={result.stars} max={3} size={30} />
+        </div>
 
         <dl className="result-metrics">
           <div className="metric">
