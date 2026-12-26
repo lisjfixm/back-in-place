@@ -10,6 +10,8 @@ import {
   IconClock, IconRug, IconBookend, IconOrnament, IconDrawer, IconCurtain,
   IconCloth, IconCushion, IconFigurine, IconSculpture, IconMirror, IconRuler,
   IconOpenBook, IconEraser, IconLetter, IconPaper, IconScissors, IconGeneric,
+  IconPlate, IconBowl, IconJar, IconBottle, IconPot, IconPan, IconSpoon,
+  IconCutlery, IconCuttingBoard, IconTray, IconSpatula,
   ItemIcon, LevelIcon, PackArt, PackSceneArt, HeroStudyScene,
   LevelArtCluster, ScatterPreviewArt, NeatPreviewArt,
   resolveItemIcon, resolveLevelIcon, resolveItemColor,
@@ -26,6 +28,8 @@ const ALL_ICONS: ComponentType<IconProps>[] = [
   IconClock, IconRug, IconBookend, IconOrnament, IconDrawer, IconCurtain,
   IconCloth, IconCushion, IconFigurine, IconSculpture, IconMirror, IconRuler,
   IconOpenBook, IconEraser, IconLetter, IconPaper, IconScissors, IconGeneric,
+  IconPlate, IconBowl, IconJar, IconBottle, IconPot, IconPan, IconSpoon,
+  IconCutlery, IconCuttingBoard, IconTray, IconSpatula,
 ];
 
 describe('圖示元件渲染（無 WebGL 相依）', () => {
@@ -75,9 +79,24 @@ describe('ItemIcon 解析器 fallback 鏈', () => {
     );
   });
 
+  it('廚房 meshId 命中對照圖示', () => {
+    assert.equal(resolveItemIcon({ category: 'tableware', asset: { meshId: 'plate-disc' } }), IconPlate);
+    assert.equal(resolveItemIcon({ category: 'tableware', asset: { meshId: 'bowl-taper' } }), IconBowl);
+    assert.equal(resolveItemIcon({ category: 'tableware', asset: { meshId: 'jar-cylinder' } }), IconJar);
+    assert.equal(resolveItemIcon({ category: 'tableware', asset: { meshId: 'bottle-narrow' } }), IconBottle);
+    assert.equal(resolveItemIcon({ category: 'cookware', asset: { meshId: 'pot-body' } }), IconPot);
+    assert.equal(resolveItemIcon({ category: 'cookware', asset: { meshId: 'pan-body' } }), IconPan);
+    assert.equal(resolveItemIcon({ category: 'utensil', asset: { meshId: 'spoon-cyl' } }), IconSpoon);
+    assert.equal(resolveItemIcon({ category: 'utensil', asset: { meshId: 'chopstick-pair' } }), IconCutlery);
+    assert.equal(resolveItemIcon({ category: 'utensil', asset: { meshId: 'spatula' } }), IconSpatula);
+    assert.equal(resolveItemIcon({ category: 'tableware', asset: { meshId: 'tray-box' } }), IconTray);
+  });
+
   it('meshId 未命中退回 category', () => {
     assert.equal(resolveItemIcon({ category: 'tableware' }), IconMug);
     assert.equal(resolveItemIcon({ category: 'stationery' }), IconPen);
+    assert.equal(resolveItemIcon({ category: 'cookware' }), IconPot);
+    assert.equal(resolveItemIcon({ category: 'utensil' }), IconSpoon);
   });
 
   it('category 未命中退回 subcategory', () => {

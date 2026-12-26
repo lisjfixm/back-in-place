@@ -54,6 +54,17 @@ export {
   IconLetter,
   IconPaper,
   IconScissors,
+  IconPlate,
+  IconBowl,
+  IconJar,
+  IconBottle,
+  IconPot,
+  IconPan,
+  IconSpoon,
+  IconCutlery,
+  IconCuttingBoard,
+  IconTray,
+  IconSpatula,
   IconGeneric,
 } from './object-icons';
 

@@ -1,10 +1,12 @@
 /**
- * 題庫離線掃描：逐關輸出件數、槽位、機制與校驗結果。
+ * 題庫離線掃描：逐關輸出件數、槽位、機制、Schema 校驗與亂局程度審計。
  * 用法：npm run scan
  */
 import { registry, registryErrors } from '../src/data/registry';
+import { auditLevelScramble, type ScrambleIssue } from '../src/utils/scramble';
 
 let failed = false;
+const scrambleIssues: ScrambleIssue[] = [];
 
 for (const entry of registry) {
   if (!entry.pack) continue;
@@ -24,7 +26,16 @@ for (const entry of registry) {
     console.log(
       `  ${level.id}｜槽位 ${level.slots.length}｜互動 ${interactive}｜固定 ${fixed}${stateNote}｜機制：${mechanisms}`,
     );
+    scrambleIssues.push(...auditLevelScramble(level));
   }
+}
+
+if (scrambleIssues.length > 0) {
+  failed = true;
+  console.error('\n亂局程度告警：');
+  scrambleIssues.forEach((i) =>
+    console.error(`  - [${i.kind}] ${i.levelId} ${i.itemId}：${i.message}`),
+  );
 }
 
 if (failed) {

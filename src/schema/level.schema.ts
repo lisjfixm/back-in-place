@@ -105,6 +105,7 @@ export const itemSchema = z.object({
   sortKey: z.union([z.number(), z.string()]).optional(),
   rotatable: z.boolean(),
   rotationSnap: z.number().optional(),
+  rotationAxis: z.enum(['yaw', 'pitch', 'roll']).optional(),
   flippable: z.boolean(),
   stateful: z.boolean(),
   states: z.array(z.string()).optional(),

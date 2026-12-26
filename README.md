@@ -1,7 +1,7 @@
 # 物歸原位 · Back in Place
 
 3D 休閒整理收納解謎：觀察原樣快照 → 比對亂局 → 把散落物件一一放回原位。
-目前為第七輪選單與選擇介面插畫／排版重做版：主選單寬幅書房英雄場景、主題包大場景橫幅（讀取 `pack.theme.palette`）、關卡卡片多色物件縮圖陳列、關卡預覽雙面板排實際多色物件圖示；浮層、HUD 與設定列維持內聯 SVG 圖示。程序化 low-poly 房間家具、物件造型、燈光陰影、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
+目前為第八輪技術債閉合＋廚房包上線版：旋轉判定支援 yaw／pitch／roll 軸向過濾、幾何與基礎材質共享快取、亂局距離／角度下限掃描；第二包「廚房」10 關題庫落地，含杯盤碗罐、調味瓶、鍋具、餐具與砧板托盤等低模造型與多色圖示。程序化 low-poly 房間家具、物件造型、燈光陰影、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
 
 ## 啟動方式
 
@@ -20,6 +20,32 @@ npm run dev       # 開發伺服器，埠 3000
 | `npm run lint` | `tsc --noEmit` 型別檢查 |
 | `npm test` | 執行 node:test 邏輯單元測試（tsx --test） |
 | `npm run scan` | 題庫離線掃描：Schema 校驗、件數／槽位／機制盤點 |
+
+## 第八輪：技術債閉合與廚房包題庫
+
+### 旋轉軸向判定（A）
+
+- Schema／型別向後相容新增可選 `Item.rotationAxis?: 'yaw' | 'pitch' | 'roll'`（預設 yaw）；`checkRotation` 只比對允許軸，其餘兩軸不參與判定；步進件仍只認 SNAP_ANGLES。
+- store `rotateItem` 依關卡定義把旋轉步進加到對應軸；書房八關逐件審計：掛牆畫框＝roll、直立書本／瓶罐＝yaw、檯燈＝yaw，非允許軸 home／scrambled 歸零一致。
+
+### 共享快取補完（B）
+
+- 幾何快取擴及 torus／cone／plane／circle／錶針／葉片等造型；基礎不透明材質共享複用，高亮 emissive／透明度走逐件惰性 clone，不耦合共享實例；dispose 區分共享快取與逐件克隆釋放，重複 dispose 不拋錯。`performanceStats()` 回傳口徑不變。
+
+### 手感與亂局程度（C）
+
+- 盒蓋 back-out 回彈預設 damping 0.2（`anim.damping` 可逐件覆寫）；掃描新增亂局下限檢查：位置距離 3×位置容差（S 0.18／M 0.30／L 0.42 m）、旋轉件角度 10°、非允許軸一致；低於門檻報警並退出碼 1。貼近 home 的書房件已拉大位移與角度。
+
+### 廚房包（D）
+
+- `pack-kitchen` 10 關（`kitchen-2-1` … `kitchen-2-10`），44 件互動件＋5 件開合狀態目標＋13 件固定裝飾；機制僅用 v1.0 清單（drag／rotate／flip／state／fine-tune／sort），未引入 swap／classify／pair 等 v1.1+ 機制。
+- 難度曲線：前段教學拖放、中段混合旋轉／排序、後段狀態件與細微修復；槽位高度對應檯面 0.73／層板 0.88／下櫃 0.55／杯墊 0.78／掛軌 1.7。
+- 新增 14 個低模造型（盤／碗／罐／調味瓶／湯鍋／平底鍋／湯匙／筷子／餐叉／砧板／托盤／茶杯／鏟子／鍋蓋）與 11 個多色物件圖示；抹布複用既有布料造型。
+
+### 本輪範圍與測試
+
+- `npm test` 共 432 項全綠（432 pass / 0 fail），`npm run scan` 通過，`VITE_BASE=/back-in-place/ npm run build` 成功；占位包解鎖規則回歸通過。
+- 已知殘留：雲端無 WebGL，3D 舞台未實機截圖與快照校準；其餘四包＋浴室仍為空題庫占位；GLB 模型載入、多語切換、雲存檔屬後續輪次。
 
 ## 第七輪：選單插畫體系與排版打磨
 
@@ -207,13 +233,12 @@ npm run dev       # 開發伺服器，埠 3000
 
 - 幾何共享目前覆蓋 box／cylinder／sphere；torus（杯把／指環）、cone（筆尖）、plane（窗簾／鏡面／地毯）、錶針仍逐件建立，後續可納入快取。
 - 物件材質仍逐件獨立（高亮 emissive 直接 mutation 會誤耦合共享材質）；若要做材質共享，需先把高亮改為逐件覆寫疊加。
-- 旋轉判定目前只覆蓋 yaw；題庫部分亂局誤差落在 roll／pitch，下一輪需在 runtime 決定旋轉步進軸向或校正亂局軸向。
-- 盒蓋 back-out 過衝係數為經驗值，需 headful 實機手感校準；真實 draw call／三角形數需有顯示環境讀 `renderer.info.render` 對比。
+- 旋轉軸向判定已支援 yaw／pitch／roll 過濾；盒蓋 back-out 過衝係數為經驗值，需 headful 實機手感校準；真實 draw call／三角形數需有顯示環境讀 `renderer.info.render` 對比。
 - GLB 模型載入、其餘四包＋浴室題庫、多語切換、排行、PWA 打包、雲存檔：本輪範圍外。
 
 ## 環境說明
 
-驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（242 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
+驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（432 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
 執行期 WebGL 上下文初始化失敗屬環境限制，不視為程式碼 bug；舞台掛載失敗時畫面顯示友善提示。
 
 ## 目錄概覽

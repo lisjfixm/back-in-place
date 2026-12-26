@@ -1,4 +1,4 @@
-import type { Euler, Item, SizeTier, Vec3 } from '../types';
+import type { Euler, Item, RotationAxis, SizeTier, Vec3 } from '../types';
 import {
   FREE_ANGLE_TOLERANCE,
   POSITION_TOLERANCE,
@@ -56,15 +56,20 @@ export function checkPosition(
 
 export type RotationCheck = { ok: boolean; diff: number; tolerance: number; snapped: boolean };
 
+/**
+ * 軸向感知的旋轉判定：只比對指定軸 home／current 的角度差，其餘兩軸不參與判定。
+ * 步進件（rotationSnap 存在）維持只認 SNAP_ANGLES 合法步進；軸向省略預設 yaw。
+ */
 export function checkRotation(
   home: Euler,
   current: Euler,
   rotationSnap: number | undefined,
   angleTol: number,
+  axis: RotationAxis = 'yaw',
 ): RotationCheck {
-  // 步進件只認合法步進角度；自由件以自由容差判定 yaw
-  const target = rotationSnap !== undefined ? nearestSnapAngle(home.yaw) : home.yaw;
-  const diff = Math.abs(angleDiffDeg(current.yaw, target));
+  const homeVal = home[axis];
+  const target = rotationSnap !== undefined ? nearestSnapAngle(homeVal) : homeVal;
+  const diff = Math.abs(angleDiffDeg(current[axis], target));
   const tolerance = rotationSnap !== undefined ? FREE_ANGLE_TOLERANCE : angleTol;
   return { ok: diff <= tolerance, diff, tolerance, snapped: rotationSnap !== undefined };
 }
@@ -101,7 +106,13 @@ export function evaluateItem(
   const position = checkPosition(item.home.position, current.position, tier, item.validation?.snapRadius, isTouch);
   if (!position.ok) reasons.push(`位置偏差 ${position.distance.toFixed(2)} m`);
 
-  const rotation = checkRotation(item.home.rotation, current.rotation, item.rotationSnap, tolerance.rotation);
+  const rotation = checkRotation(
+    item.home.rotation,
+    current.rotation,
+    item.rotationSnap,
+    tolerance.rotation,
+    item.rotationAxis ?? 'yaw',
+  );
   if (!rotation.ok) reasons.push(`角度偏差 ${rotation.diff.toFixed(1)}°`);
 
   const flipOk = tolerance.flip ? (current.flip ?? false) === (item.home.flip ?? false) : true;

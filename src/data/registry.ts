@@ -1,6 +1,7 @@
 import type { Level, Pack } from '../types';
 import { validateLevel, validatePack } from '../schema/level.schema';
 import { studyPack, studyLevels } from './packs/study/study';
+import { kitchenPack, kitchenLevels } from './packs/kitchen/kitchen';
 import { stubPacks } from './packs/stubs';
 
 /**
@@ -34,15 +35,18 @@ function registerPack(pack: Pack, levels: Level[]): PackRegistration {
 }
 
 const study = registerPack(studyPack, studyLevels);
+const kitchen = registerPack(kitchenPack, kitchenLevels);
 const stubEntries: RegistryEntry[] = stubPacks.map((pack) => ({ pack, levels: [] }));
 
 export const registry: RegistryEntry[] = [
   ...(study.pack ? [{ pack: study.pack, levels: study.levels }] : []),
+  ...(kitchen.pack ? [{ pack: kitchen.pack, levels: kitchen.levels }] : []),
   ...stubEntries,
 ];
 
 export const registryErrors: Record<string, string[]> = {
   [studyPack.id]: study.pack ? [] : study.errors,
+  [kitchenPack.id]: kitchen.pack ? [] : kitchen.errors,
 };
 
 export function getLevel(levelId: string): Level | undefined {

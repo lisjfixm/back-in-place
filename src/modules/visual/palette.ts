@@ -38,6 +38,8 @@ export const CATEGORY_COLOR: Record<string, string> = {
   bedding: '#b9c4a8',
   furniture: '#6b5844',
   packaging: '#b89b78',
+  cookware: '#8a8f96',
+  utensil: '#6b5844',
 };
 
 export type MaterialOpts = {
@@ -71,24 +73,60 @@ export const AO_DISC_OPACITY = 0.22;
 
 /**
  * 不透明標準材質快取：同款家具／重複件共用同一材質實例，降低材質切換開銷
- * （GDD 13.5 效能預算）。僅快取不透明、無貼圖材質；透明件（拾取代理、槽位）仍各自建立。
+ * （GDD 13.5 效能預算）。僅快取不透明、無貼圖材質；透明件（拾取代理、AO 盤、槽位）仍各自建立。
  */
 const materialCache = new Map<string, THREE.MeshStandardMaterial>();
+
+/** 共享基礎材質集合（與 materialCache 同步）：dispose／高亮克隆判定據此區分共享與逐件材質 */
+const sharedMaterials = new Set<THREE.MeshStandardMaterial>();
 
 export function cachedMaterial(color: string, opts: MaterialOpts = {}): THREE.MeshStandardMaterial {
   const key = `${color}|${opts.roughness ?? 0.8}|${opts.metalness ?? 0}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}`;
   let mat = materialCache.get(key);
   if (!mat) {
     mat = standardMaterial(color, opts);
+    mat.userData.sharedBase = true;
     materialCache.set(key, mat);
+    sharedMaterials.add(mat);
   }
   return mat;
+}
+
+/**
+ * 基礎材質取得路徑：不透明件走共享快取（同 color/roughness/metalness 實例複用）；
+ * 透明件（opacity < 1）維持逐件建立，不進共享快取。
+ */
+export function sharedBaseMaterial(color: string, opts: MaterialOpts = {}): THREE.MeshStandardMaterial {
+  const transparent = opts.opacity !== undefined && opts.opacity < 1;
+  if (transparent) return standardMaterial(color, opts);
+  return cachedMaterial(color, opts);
+}
+
+/** 該材質是否為共享基礎材質（共享材質由快取統一釋放，高亮寫入前需克隆） */
+export function isSharedMaterial(mat: THREE.Material | null | undefined): boolean {
+  return mat instanceof THREE.MeshStandardMaterial && sharedMaterials.has(mat);
+}
+
+/**
+ * 高亮克隆路徑：由共享基礎材質複製一件專用材質，供渲染器寫入
+ * emissive／emissiveIntensity／透明度；克隆體與共享實例互不干擾。
+ */
+export function cloneForHighlight(base: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const clone = base.clone();
+  clone.userData = { ...base.userData, sharedBase: false, highlightClone: true };
+  return clone;
+}
+
+/** 快取內共享材質筆數（觀測／測試用） */
+export function cachedMaterialCount(): number {
+  return materialCache.size;
 }
 
 /** 釋放快取材質（關卡切換時由渲染器統一調用，避免重複 dispose） */
 export function disposeCachedMaterials(): void {
   materialCache.forEach((mat) => mat.dispose());
   materialCache.clear();
+  sharedMaterials.clear();
 }
 
 /**

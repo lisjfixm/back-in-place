@@ -38,13 +38,14 @@ function assertNumericEuler(v: unknown, label: string): asserts v is { yaw: numb
   }
 }
 
-const study = registry.find((e) => e.pack.id === 'pack-study');
+const auditPacks = registry.filter((e) => e.levels.length > 0);
 
-describe('可玩性資料層審計（書房包 8 關）', () => {
-  assert.ok(study, '應載入書房包題庫');
+describe('可玩性資料層審計（書房／廚房題庫）', () => {
+  assert.ok(auditPacks.length >= 2, '應載入書房與廚房題庫');
 
-  for (const level of study!.levels) {
-    describe(`關卡 ${level.id}`, () => {
+  for (const entry of auditPacks) {
+    for (const level of entry.levels) {
+    describe(`包 ${entry.pack.id} 關卡 ${level.id}`, () => {
       const slotMap = new Map(level.slots.map((s) => [s.id, s]));
 
       it('每個互動件皆有相容槽位（干擾物除外）', () => {
@@ -134,5 +135,6 @@ describe('可玩性資料層審計（書房包 8 關）', () => {
         }
       });
     });
+    }
   }
 });

@@ -223,7 +223,7 @@ export const level: Level = {
       },
       scrambled: {
         position: { x: -0.15, y: 0.73, z: 1.0 },
-        rotation: { yaw: 8, pitch: 0, roll: 4 },
+        rotation: { yaw: 8, pitch: 0, roll: 0 },
         flip: false,
       },
     },

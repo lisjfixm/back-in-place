@@ -26,6 +26,17 @@ import {
   IconLetter,
   IconPaper,
   IconScissors,
+  IconPlate,
+  IconBowl,
+  IconJar,
+  IconBottle,
+  IconPot,
+  IconPan,
+  IconSpoon,
+  IconCutlery,
+  IconCuttingBoard,
+  IconTray,
+  IconSpatula,
   IconGeneric,
 } from './object-icons';
 
@@ -72,6 +83,20 @@ const MESH_ICON: Record<string, ComponentType<IconProps>> = {
   'letter-sheet': IconLetter,
   'paper-stack': IconPaper,
   scissors: IconScissors,
+  'plate-disc': IconPlate,
+  'bowl-taper': IconBowl,
+  'jar-cylinder': IconJar,
+  'bottle-narrow': IconBottle,
+  'pot-body': IconPot,
+  'pan-body': IconPan,
+  'spoon-cyl': IconSpoon,
+  'chopstick-pair': IconCutlery,
+  'fork-cyl': IconCutlery,
+  'cutting-board': IconCuttingBoard,
+  'tray-box': IconTray,
+  'tea-cup': IconMug,
+  spatula: IconSpatula,
+  'pot-lid': IconPot,
 };
 
 /** category → 圖示兜底 */
@@ -85,6 +110,8 @@ const CATEGORY_ICON: Record<string, ComponentType<IconProps>> = {
   bedding: IconCushion,
   electronic: IconCamera,
   packaging: IconGeneric,
+  cookware: IconPot,
+  utensil: IconSpoon,
 };
 
 /** subcategory → 圖示兜底 */
@@ -113,6 +140,17 @@ const SUBCATEGORY_ICON: Record<string, ComponentType<IconProps>> = {
   hardcover: IconBook,
   leather: IconBook,
   paperback: IconBook,
+  bowl: IconBowl,
+  plate: IconPlate,
+  jar: IconJar,
+  bottle: IconBottle,
+  pot: IconPot,
+  pan: IconPan,
+  spoon: IconSpoon,
+  cutlery: IconCutlery,
+  spatula: IconSpatula,
+  board: IconCuttingBoard,
+  tray: IconTray,
 };
 
 function lookup(key: string | undefined): ComponentType<IconProps> | undefined {

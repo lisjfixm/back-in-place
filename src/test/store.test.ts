@@ -294,3 +294,35 @@ test('草稿：舊草稿缺 sidebarSlot 時降級重配，不拋錯', () => {
   assert.equal(a.inSidebar, true);
   assert.ok(typeof a.sidebarSlot === 'number' && (a.sidebarSlot ?? -1) >= 0);
 });
+
+test('rotateItem：依 rotationAxis 把 step 加到對應軸', () => {
+  resetStore();
+  const actions = useGameStore.getState().actions;
+  const base = makeLevel();
+  const level: Level = {
+    ...base,
+    items: [
+      { ...base.items[0], id: 'roll-item', rotationAxis: 'roll', rotatable: true },
+      { ...base.items[0], id: 'yaw-item', rotationAxis: 'yaw' },
+    ],
+  };
+  actions.loadLevel(level);
+  actions.rotateItem('roll-item', 90);
+  actions.rotateItem('yaw-item', 90);
+  const roll = useGameStore.getState().scene.runtimeItems.find((i) => i.id === 'roll-item');
+  const yaw = useGameStore.getState().scene.runtimeItems.find((i) => i.id === 'yaw-item');
+  assert.equal(roll?.state.rotation.roll, 90);
+  assert.equal(roll?.state.rotation.yaw, 0);
+  assert.equal(yaw?.state.rotation.yaw, 90);
+  assert.equal(yaw?.state.rotation.roll, 0);
+});
+
+test('rotateItem：查無 Item 定義時預設 yaw 軸', () => {
+  resetStore();
+  const actions = useGameStore.getState().actions;
+  actions.loadLevel(makeLevel());
+  actions.rotateItem('item-1', 90);
+  const item = useGameStore.getState().scene.runtimeItems.find((i) => i.id === 'item-1');
+  assert.equal(item?.state.rotation.yaw, 90);
+  assert.equal(item?.state.rotation.roll, 0);
+});

@@ -36,6 +36,50 @@ describe('容差判定', () => {
     assert.ok(!check.ok);
   });
 
+  it('roll 軸件：roll 偏差判定不通過，yaw 偏差不影響', () => {
+    const home = { yaw: 0, pitch: 0, roll: 0 };
+    const rollOff = checkRotation(home, { yaw: 0, pitch: 0, roll: 12 }, undefined, 3, 'roll');
+    assert.ok(!rollOff.ok);
+    const yawOff = checkRotation(home, { yaw: 15, pitch: 0, roll: 0 }, undefined, 3, 'roll');
+    assert.ok(yawOff.ok);
+  });
+
+  it('pitch 軸件：只比對 pitch，其餘兩軸不參與', () => {
+    const home = { yaw: 0, pitch: 0, roll: 0 };
+    const pitchOff = checkRotation(home, { yaw: 0, pitch: 8, roll: 0 }, undefined, 3, 'pitch');
+    assert.ok(!pitchOff.ok);
+    const rollOff = checkRotation(home, { yaw: 0, pitch: 0, roll: 20 }, undefined, 3, 'pitch');
+    assert.ok(rollOff.ok);
+  });
+
+  it('軸向省略時預設 yaw', () => {
+    const home = { yaw: 0, pitch: 0, roll: 0 };
+    const yawOff = checkRotation(home, { yaw: 10, pitch: 0, roll: 0 }, undefined, 3);
+    assert.ok(!yawOff.ok);
+    const rollOff = checkRotation(home, { yaw: 0, pitch: 0, roll: 10 }, undefined, 3);
+    assert.ok(rollOff.ok);
+  });
+
+  it('evaluateItem 依 item.rotationAxis 判定旋轉', () => {
+    const item = makeItem({
+      rotationAxis: 'roll',
+      rotatable: true,
+      home: { position: { x: 0, y: 0, z: 0 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, flip: false },
+    });
+    const bad = evaluateItem(
+      item,
+      { position: { x: 0, y: 0, z: 0 }, rotation: { yaw: 20, pitch: 0, roll: 12 }, flip: false },
+      tolerance,
+    );
+    assert.ok(!bad.rotationOk);
+    const ok = evaluateItem(
+      item,
+      { position: { x: 0, y: 0, z: 0 }, rotation: { yaw: 20, pitch: 0, roll: 0 }, flip: false },
+      tolerance,
+    );
+    assert.ok(ok.rotationOk);
+  });
+
   it('角度差正規化到 ±180 度', () => {
     assert.equal(angleDiffDeg(350, 10), -20);
     assert.equal(angleDiffDeg(10, 350), 20);

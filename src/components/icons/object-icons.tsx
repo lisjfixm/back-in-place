@@ -30,6 +30,17 @@ const FALLBACK: Record<string, string> = {
   letter: '#FBF6EC',
   paper: '#FBF6EC',
   scissors: '#7A8A8A',
+  plate: '#E8DCC2',
+  bowl: '#C98A5A',
+  jar: '#D9C9A3',
+  bottle: '#7A8A5E',
+  pot: '#8A8F96',
+  pan: '#6B6E75',
+  spoon: '#6B5844',
+  cutlery: '#8A8F96',
+  board: '#B98A5E',
+  tray: '#C9A86A',
+  spatula: '#8A8F96',
   generic: '#C9B99A',
 };
 
@@ -327,6 +338,137 @@ export function IconScissors(props: IconProps) {
       <circle cx="7" cy="7" r="2.4" fill={light} />
       <circle cx="7" cy="17" r="2.4" fill={light} />
       <path d="m8.6 8.6 7.4 8.4M8.6 15.4 16 7" stroke={main} strokeWidth={1.6} />
+    </IconSvg>
+  );
+}
+
+/** 餐盤 */
+export function IconPlate(props: IconProps) {
+  const { main, light } = resolve(props.color, 'plate');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <circle cx="12" cy="12" r="7.5" fill={main} />
+      <circle cx="12" cy="12" r="4.6" fill={light} />
+    </IconSvg>
+  );
+}
+
+/** 碗 */
+export function IconBowl(props: IconProps) {
+  const { main, light } = resolve(props.color, 'bowl');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <path d="M4.5 10h15a7.5 7.5 0 0 1-15 0z" fill={main} />
+      <path d="M4.5 10h15a7.5 7.5 0 0 1-15 0z" fill={light} opacity="0.55" />
+      <path d="M9.5 18h5" />
+    </IconSvg>
+  );
+}
+
+/** 密封罐 */
+export function IconJar(props: IconProps) {
+  const { main, light } = resolve(props.color, 'jar');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <rect x="7" y="7" width="10" height="11" rx="2" fill={main} />
+      <path d="M6.5 7h11v2.5h-11z" fill={light} />
+      <path d="M9.5 12h5" stroke={darkenHex(main, 0.2)} strokeWidth={1.2} />
+    </IconSvg>
+  );
+}
+
+/** 窄身瓶 */
+export function IconBottle(props: IconProps) {
+  const { main, light } = resolve(props.color, 'bottle');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <path d="M10.5 4.5h3V8l1.5 2.5V18a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 18v-7.5L10.5 8z" fill={main} />
+      <path d="M9.5 12h5v6a1.5 1.5 0 0 1-1.5 1.5h-2A1.5 1.5 0 0 1 9.5 18z" fill={light} opacity="0.5" />
+      <path d="M10.5 4.5h3" />
+    </IconSvg>
+  );
+}
+
+/** 湯鍋 */
+export function IconPot(props: IconProps) {
+  const { main, light } = resolve(props.color, 'pot');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <rect x="6" y="9" width="12" height="8" rx="2" fill={main} />
+      <path d="M4 11h2M18 11h2" />
+      <path d="M8 9h8l-1-2.5H9z" fill={light} />
+      <circle cx="12" cy="5.5" r="1.2" fill={light} />
+    </IconSvg>
+  );
+}
+
+/** 平底鍋 */
+export function IconPan(props: IconProps) {
+  const { main, light } = resolve(props.color, 'pan');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <circle cx="10" cy="13" r="5.5" fill={main} />
+      <circle cx="10" cy="13" r="3.2" fill={light} />
+      <path d="m14.5 9.5 4-4" />
+    </IconSvg>
+  );
+}
+
+/** 湯匙 */
+export function IconSpoon(props: IconProps) {
+  const { main, light } = resolve(props.color, 'spoon');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <ellipse cx="12" cy="7" rx="3" ry="4" fill={main} />
+      <path d="M12 11v9" />
+      <path d="M10.5 6.5c.5-1.2 1.5-1.9 2.5-1.9" stroke={light} strokeWidth={1.2} />
+    </IconSvg>
+  );
+}
+
+/** 餐具（叉／匙） */
+export function IconCutlery(props: IconProps) {
+  const { main, light } = resolve(props.color, 'cutlery');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <path d="M8 4v6M6.5 4v4a1.5 1.5 0 0 0 3 0V4M8 10v10" stroke={main} strokeWidth={1.6} />
+      <ellipse cx="15.5" cy="7" rx="2.4" ry="3.4" fill={light} />
+      <path d="M15.5 10.5V20" />
+    </IconSvg>
+  );
+}
+
+/** 砧板 */
+export function IconCuttingBoard(props: IconProps) {
+  const { main, light } = resolve(props.color, 'board');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <rect x="6" y="4.5" width="12" height="15" rx="2.5" fill={main} />
+      <circle cx="12" cy="7.5" r="1.4" fill={light} />
+      <path d="M8.5 12h7M8.5 15h7" stroke={darkenHex(main, 0.2)} strokeWidth={1.1} />
+    </IconSvg>
+  );
+}
+
+/** 托盤 */
+export function IconTray(props: IconProps) {
+  const { main, light } = resolve(props.color, 'tray');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <rect x="4" y="8" width="16" height="9" rx="2" fill={main} />
+      <rect x="6.5" y="10.5" width="11" height="4" rx="1" fill={light} />
+    </IconSvg>
+  );
+}
+
+/** 鍋鏟 */
+export function IconSpatula(props: IconProps) {
+  const { main, light } = resolve(props.color, 'spatula');
+  return (
+    <IconSvg {...props} stroke={LINE} strokeWidth={1.5}>
+      <path d="M12 4v9" />
+      <rect x="9.5" y="13" width="5" height="6" rx="1" fill={main} />
+      <path d="M10.5 15.5h3" stroke={light} strokeWidth={1.2} />
     </IconSvg>
   );
 }

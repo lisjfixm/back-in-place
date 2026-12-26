@@ -8,21 +8,20 @@ import { MotionController, MOTION, breathFactor } from '../modules/visual/tween'
 import { ParticleLayer, PARTICLE } from '../modules/visual/particles';
 import {
   cachedGeometryCount,
+  cachedMaterialCount,
   disposeCachedGeometries,
+  disposeCachedMaterials,
+  sharedBaseMaterial,
+  isSharedMaterial,
+  cloneForHighlight,
 } from '../modules/visual/palette';
 import { SceneRenderer } from '../modules/SceneRenderer';
 import { validateLevel } from '../schema/level.schema';
+import { registry } from '../data/registry';
 import { makeItem } from './fixtures';
 import { level as level11 } from '../data/packs/study/levels/level-1-1';
-import { level as level12 } from '../data/packs/study/levels/level-1-2';
-import { level as level13 } from '../data/packs/study/levels/level-1-3';
-import { level as level14 } from '../data/packs/study/levels/level-1-4';
-import { level as level15 } from '../data/packs/study/levels/level-1-5';
-import { level as level16 } from '../data/packs/study/levels/level-1-6';
-import { level as level17 } from '../data/packs/study/levels/level-1-7';
-import { level as level18 } from '../data/packs/study/levels/level-1-8';
 
-const LEVELS: Level[] = [level11, level12, level13, level14, level15, level16, level17, level18];
+const LEVELS: Level[] = registry.flatMap((entry) => entry.levels);
 
 /** 中心錨點造型：掛牆件 */
 const CENTER_MESH_IDS = new Set(['frame-box', 'clock-round', 'mirror-panel', 'curtain-panel']);
@@ -437,7 +436,7 @@ describe('狀態件動畫參數（item.anim 資料驅動）', () => {
 
     const lid = buildItemMesh(statefulItem('box-lid', undefined));
     assert.equal(Number(lid.stateful?.hinge?.userData.openAngle), -1.15);
-    assert.equal(Number(lid.stateful?.hinge?.userData.damping), 0);
+    assert.equal(Number(lid.stateful?.hinge?.userData.damping), 0.2);
 
     const curtain = buildItemMesh(statefulItem('curtain-panel', undefined));
     assert.ok(Math.abs(Number(curtain.stateful?.panel.userData.openX) - -0.12 * 0.55) < 1e-9);
@@ -453,32 +452,122 @@ describe('共享幾何快取與生命週期', () => {
     return geos;
   }
 
+  function collectMaterials(built: ReturnType<typeof buildItemMesh>): THREE.MeshStandardMaterial[] {
+    const mats: THREE.MeshStandardMaterial[] = [];
+    built.group.traverse((o) => {
+      if (o instanceof THREE.Mesh && !o.userData.itemId) mats.push(o.material as THREE.MeshStandardMaterial);
+    });
+    return mats;
+  }
+
+  function resetCache(): void {
+    disposeCachedMaterials();
+    disposeCachedGeometries();
+  }
+
+  function sampleBook(): Item {
+    return makeItem({
+      asset: { kind: 'procedural', id: 'g', meshId: 'book-box' },
+      size: { tier: 'S', footprint: { w: 0.12, d: 0.1, h: 0.16 } },
+    });
+  }
+
   it('同尺寸分級同款 Item 共享至少一份幾何實例', () => {
-    const a = buildItemMesh(makeItem({
-      asset: { kind: 'procedural', id: 'g', meshId: 'book-box' },
-      size: { tier: 'S', footprint: { w: 0.12, d: 0.1, h: 0.16 } },
-    }));
-    const b = buildItemMesh(makeItem({
-      asset: { kind: 'procedural', id: 'g', meshId: 'book-box' },
-      size: { tier: 'S', footprint: { w: 0.12, d: 0.1, h: 0.16 } },
-    }));
+    resetCache();
+    const a = buildItemMesh(sampleBook());
+    const b = buildItemMesh(sampleBook());
     const ga = collectGeometries(a);
     const gb = collectGeometries(b);
     const shared = ga.find((x) => gb.includes(x));
     assert.ok(shared, '兩個同款同尺寸書本應共享幾何');
     assert.ok(cachedGeometryCount() > 0);
+    resetCache();
   });
 
-  it('SceneRenderer.dispose 後共享幾何快取清空，重複 dispose 不拋錯', () => {
-    buildItemMesh(makeItem({
-      asset: { kind: 'procedural', id: 'g', meshId: 'book-box' },
-      size: { tier: 'S', footprint: { w: 0.12, d: 0.1, h: 0.16 } },
-    }));
+  it('SceneRenderer.dispose 後共享幾何與材質快取清空，重複 dispose 不拋錯', () => {
+    resetCache();
+    buildItemMesh(sampleBook());
     assert.ok(cachedGeometryCount() > 0);
+    assert.ok(cachedMaterialCount() > 0);
     const renderer = new SceneRenderer({} as HTMLCanvasElement);
     renderer.dispose();
     assert.equal(cachedGeometryCount(), 0);
+    assert.equal(cachedMaterialCount(), 0);
     renderer.dispose();
+  });
+
+  it('不透明基礎材質：同 color/roughness/metalness 兩件共用同一材質實例', () => {
+    resetCache();
+    const a = buildItemMesh(sampleBook());
+    const b = buildItemMesh(sampleBook());
+    const matsA = collectMaterials(a);
+    const matsB = collectMaterials(b);
+    const shared = matsA.find((m) => matsB.includes(m));
+    assert.ok(shared, '兩個同款書本應共享基礎材質');
+    assert.ok(isSharedMaterial(shared));
+    assert.ok(cachedMaterialCount() > 0);
+    resetCache();
+  });
+
+  it('粗糙度／金屬度不同的基礎材質不入同一共享實例', () => {
+    resetCache();
+    const a = sharedBaseMaterial('#7a5c3e', { roughness: 0.5, metalness: 0.3 });
+    const b = sharedBaseMaterial('#7a5c3e', { roughness: 0.8 });
+    assert.ok(a !== b);
+    assert.ok(isSharedMaterial(a) && isSharedMaterial(b));
+    resetCache();
+  });
+
+  it('透明件（拾取代理／AO 盤）材質各自建立，不進共享快取', () => {
+    resetCache();
+    const a = buildItemMesh(sampleBook());
+    const b = buildItemMesh(sampleBook());
+    assert.ok(a.hitProxy.material !== b.hitProxy.material);
+    assert.equal(isSharedMaterial(a.hitProxy.material as THREE.Material), false);
+    const aoA = collectMaterials(a).find((m) => m.transparent && m.opacity < 1);
+    const aoB = collectMaterials(b).find((m) => m.transparent && m.opacity < 1);
+    assert.ok(aoA, '應存在 AO 盤透明材質');
+    assert.ok(aoB, '應存在 AO 盤透明材質');
+    assert.ok(aoA !== aoB);
+    assert.equal(isSharedMaterial(aoA), false);
+    resetCache();
+  });
+
+  it('sharedBaseMaterial 對 opacity < 1 退回逐件材質，不進共享快取', () => {
+    resetCache();
+    const a = sharedBaseMaterial('#000000', { opacity: 0, roughness: 1 });
+    const b = sharedBaseMaterial('#000000', { opacity: 0, roughness: 1 });
+    assert.ok(a !== b);
+    assert.equal(isSharedMaterial(a), false);
+    assert.equal(isSharedMaterial(b), false);
+    resetCache();
+  });
+
+  it('cloneForHighlight：寫入克隆體的 emissive／opacity 不影響共享基礎材質', () => {
+    resetCache();
+    const base = sharedBaseMaterial('#7a5c3e', { roughness: 0.8 });
+    assert.ok(isSharedMaterial(base));
+    const clone = cloneForHighlight(base);
+    assert.ok(clone !== base);
+    assert.equal(isSharedMaterial(clone), false);
+    clone.emissive.set('#C25A4E');
+    clone.emissiveIntensity = 0.35;
+    clone.transparent = true;
+    clone.opacity = 0.85;
+    assert.equal(base.emissive.getHex(), 0);
+    assert.equal(base.emissiveIntensity, 0);
+    assert.equal(base.transparent, false);
+    assert.equal(base.opacity, 1);
+    resetCache();
+  });
+
+  it('disposeCachedMaterials 清空共享材質追蹤，釋放後不再被視為共享', () => {
+    resetCache();
+    const base = sharedBaseMaterial('#7a5c3e', { roughness: 0.8 });
+    assert.ok(isSharedMaterial(base));
+    disposeCachedMaterials();
+    assert.equal(cachedMaterialCount(), 0);
+    assert.equal(isSharedMaterial(base), false);
   });
 });
 

@@ -16,6 +16,9 @@ export type Box3 = { w: number; d: number; h: number };
 /** 歐拉角：yaw（繞 Y）、pitch（繞 X）、roll（繞 Z），單位度 */
 export type Euler = { yaw: number; pitch: number; roll: number };
 
+/** 旋轉判定軸向；缺省 yaw */
+export type RotationAxis = 'yaw' | 'pitch' | 'roll';
+
 // ---------------------------------------------------------------------------
 // 機制與分類列舉
 // ---------------------------------------------------------------------------
@@ -213,6 +216,8 @@ export type Item = {
   rotatable: boolean;
   /** 旋轉步長，度；未指定則自由旋轉後容差判定 */
   rotationSnap?: number;
+  /** 旋轉判定軸向；省略視為 'yaw'，其餘兩軸不參與歸位判定 */
+  rotationAxis?: RotationAxis;
   flippable: boolean;
   stateful: boolean;
   /** 可切換的離散狀態值（stateful 時） */

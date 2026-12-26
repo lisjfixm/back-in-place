@@ -7,6 +7,8 @@ import {
   disposeCachedMaterials,
   disposeCachedGeometries,
   isCachedGeometry,
+  isSharedMaterial,
+  cloneForHighlight,
 } from './visual/palette';
 import { buildRoom, type Surface } from './visual/roomBuilder';
 import { buildItemMesh, type Anchor, type BuiltItem, type PanelKind } from './visual/itemBuilder';
@@ -364,8 +366,13 @@ export class SceneRenderer {
       entry.built.group.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
         if (obj.userData.itemId) return; // 拾取代理不著色
-        const mat = obj.material as THREE.MeshStandardMaterial;
+        let mat = obj.material as THREE.MeshStandardMaterial;
         if (!mat || !mat.emissive) return;
+        // 共享基礎材質首次被寫入高亮參數前，克隆成該件專用材質；寫入克隆體不影響共享實例
+        if (isSharedMaterial(mat)) {
+          mat = cloneForHighlight(mat);
+          obj.material = mat;
+        }
         if (flashing) {
           mat.emissive.set(STUDY_PALETTE.error);
           mat.emissiveIntensity = 0.35;
@@ -555,8 +562,13 @@ export class SceneRenderer {
         // 共享快取幾何統一由 disposeCachedGeometries 釋放，此處略過避免重複 dispose
         if (obj.geometry && !isCachedGeometry(obj.geometry)) obj.geometry.dispose();
         const mat = obj.material;
-        if (Array.isArray(mat)) mat.forEach((m) => disposeMaterial(m));
-        else disposeMaterial(mat);
+        // 共享基礎材質由 disposeCachedMaterials 統一釋放；逐件克隆材質與獨材質在此釋放本件
+        const disposeOne = (m: THREE.Material) => {
+          if (isSharedMaterial(m)) return;
+          disposeMaterial(m);
+        };
+        if (Array.isArray(mat)) mat.forEach(disposeOne);
+        else disposeOne(mat);
       }
     });
     this.items.clear();

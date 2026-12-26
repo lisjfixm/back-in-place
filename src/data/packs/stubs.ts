@@ -7,17 +7,6 @@ import type { Pack } from '../../types';
 
 export const stubPacks: Pack[] = [
   {
-    id: 'pack-kitchen',
-    title: { zh: '廚房', en: 'Kitchen' },
-    description: { zh: '亮黃奶白的家常廚房。', en: 'A bright, homely kitchen.' },
-    introText: { zh: '整理廚房，把餐具與調味料歸位。', en: 'Tidy the kitchen and put cookware away.' },
-    theme: {
-      palette: { background: '#FBF1D9', accent: '#E0A23C', ink: '#3A322A' },
-      background: { kind: 'procedural', id: 'kitchen-bg', meshId: 'room-box' },
-    },
-    levelIds: [],
-  },
-  {
     id: 'pack-studio',
     title: { zh: '工作室', en: 'Studio' },
     description: { zh: '灰褐橄欖綠的手作工作室。', en: 'A practical handcraft studio.' },

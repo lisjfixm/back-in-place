@@ -146,8 +146,8 @@ export const level: Level = {
         flip: false,
       },
       scrambled: {
-        position: { x: -0.08, y: 0.88, z: -1.2 },
-        rotation: { yaw: 0, pitch: 0, roll: 0 },
+        position: { x: -0.55, y: 0.02, z: 0.95 },
+        rotation: { yaw: 12, pitch: 0, roll: 0 },
         flip: false,
       },
     },
@@ -200,8 +200,8 @@ export const level: Level = {
         flip: false,
       },
       scrambled: {
-        position: { x: 0.24, y: 0.88, z: -1.2 },
-        rotation: { yaw: 0, pitch: 0, roll: 0 },
+        position: { x: 0.5, y: 0.02, z: 0.55 },
+        rotation: { yaw: -14, pitch: 0, roll: 0 },
         flip: false,
       },
     },

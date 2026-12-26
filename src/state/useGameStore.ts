@@ -335,16 +335,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
     canUndo: () => history.size > 0,
 
     rotateItem: (id, step) =>
-      set((s) => ({
-        scene: {
-          ...s.scene,
-          runtimeItems: s.scene.runtimeItems.map((it) =>
-            it.id === id
-              ? { ...it, state: { ...it.state, rotation: { ...it.state.rotation, yaw: it.state.rotation.yaw + step } } }
-              : it,
-          ),
-        },
-      })),
+      set((s) => {
+        const def = s.scene.levelRef?.items.find((it) => it.id === id);
+        const axis = def?.rotationAxis ?? 'yaw';
+        return {
+          scene: {
+            ...s.scene,
+            runtimeItems: s.scene.runtimeItems.map((it) => {
+              if (it.id !== id) return it;
+              const rotation = { ...it.state.rotation, [axis]: it.state.rotation[axis] + step };
+              return { ...it, state: { ...it.state, rotation } };
+            }),
+          },
+        };
+      }),
 
     flipItem: (id) =>
       set((s) => ({

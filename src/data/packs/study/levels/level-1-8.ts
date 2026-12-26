@@ -259,7 +259,7 @@ export const level: Level = {
       },
       scrambled: {
         position: { x: 0.7, y: 0.73, z: 0.95 },
-        rotation: { yaw: 12, pitch: 0, roll: 3 },
+        rotation: { yaw: 12, pitch: 0, roll: 0 },
         flip: false,
       },
     },
@@ -273,6 +273,7 @@ export const level: Level = {
       tags: ['frame', 'hang'],
       mechanism: ['rotate', 'drag'],
       rotatable: true,
+      rotationAxis: 'roll',
       flippable: false,
       stateful: false,
       interactable: true,
@@ -285,7 +286,7 @@ export const level: Level = {
       },
       scrambled: {
         position: { x: -0.9, y: 0.02, z: 0.9 },
-        rotation: { yaw: 0, pitch: 0, roll: 8 },
+        rotation: { yaw: 0, pitch: 0, roll: 12 },
         flip: false,
       },
     },
@@ -299,6 +300,7 @@ export const level: Level = {
       tags: ['frame', 'hang'],
       mechanism: ['rotate', 'drag'],
       rotatable: true,
+      rotationAxis: 'roll',
       flippable: false,
       stateful: false,
       interactable: true,
