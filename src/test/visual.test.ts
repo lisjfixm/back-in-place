@@ -1,10 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { Level, Slot } from '../types';
+import type { Item, Level, Slot } from '../types';
 import { buildRoom, type Surface } from '../modules/visual/roomBuilder';
 import { buildItemMesh } from '../modules/visual/itemBuilder';
 import { MotionController, MOTION, breathFactor } from '../modules/visual/tween';
+import { ParticleLayer, PARTICLE } from '../modules/visual/particles';
 import { level as level11 } from '../data/packs/study/levels/level-1-1';
 import { level as level12 } from '../data/packs/study/levels/level-1-2';
 import { level as level13 } from '../data/packs/study/levels/level-1-3';
@@ -18,6 +19,14 @@ const LEVELS: Level[] = [level11, level12, level13, level14, level15, level16, l
 
 /** 中心錨點造型：掛牆件 */
 const CENTER_MESH_IDS = new Set(['frame-box', 'clock-round', 'mirror-panel', 'curtain-panel']);
+
+function itemByMeshId(meshId: string): Item | undefined {
+  for (const level of LEVELS) {
+    const found = level.items.find((it) => it.asset.meshId === meshId);
+    if (found) return found;
+  }
+  return undefined;
+}
 
 function groundingSurface(slot: Slot, surfaces: Surface[]): Surface | null {
   const slotY = slot.position.y;
@@ -189,5 +198,147 @@ describe('補間狀態機（GDD 6.5）', () => {
     assert.equal(breathFactor(0, true), 0.5);
     const b = breathFactor(0.3, false);
     assert.ok(b >= 0 && b <= 1);
+  });
+});
+
+describe('彈回軌道（GDD 6.5 bounce-back）', () => {
+  it('playBounce 走 bounce 狀態、ease-in-out、180ms，目標座標還原拖拽前位置', () => {
+    const motion = new MotionController();
+    motion.track('a', 'base', { position: { x: 0, y: 0, z: 0 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, scale: 1 });
+    motion.push(
+      'a',
+      { position: { x: 0.5, y: MOTION.dragLift, z: 0 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, scale: MOTION.dragScale },
+      { state: 'drag', easing: 'linear', duration: 0 },
+    );
+    const restore = { position: { x: 0.1, y: 0.2, z: -0.3 }, rotation: { yaw: 10, pitch: 0, roll: 0 } };
+    motion.playBounce('a', restore);
+    const entry = motion.get('a');
+    assert.ok(entry);
+    assert.equal(entry.state, 'bounce');
+    assert.equal(entry.easing, 'easeInOut');
+    assert.equal(entry.duration, MOTION.bounceDuration);
+    assert.equal(entry.target.position.x, restore.position.x);
+    assert.equal(entry.target.position.y, restore.position.y);
+    assert.equal(entry.target.position.z, restore.position.z);
+    assert.equal(entry.target.rotation.yaw, restore.rotation.yaw);
+    assert.equal(motion.isBouncing('a'), true);
+  });
+
+  it('補間跑完後位置還原至拖拽前座標，抖動收束歸零', () => {
+    const motion = new MotionController();
+    motion.track('a', 'base', { position: { x: 0, y: 0, z: 0 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, scale: 1 });
+    motion.push(
+      'a',
+      { position: { x: 0.5, y: MOTION.dragLift, z: 0 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, scale: 1.1 },
+      { state: 'drag', easing: 'linear', duration: 0 },
+    );
+    const restore = { position: { x: 0.1, y: 0.2, z: -0.3 }, rotation: { yaw: 0, pitch: 0, roll: 0 } };
+    motion.playBounce('a', restore);
+    let t = 0;
+    while (t < MOTION.bounceDuration + 0.05) {
+      motion.update(0.016, false);
+      t += 0.016;
+    }
+    const entry = motion.get('a');
+    assert.ok(entry);
+    assert.ok(Math.abs(entry.current.position.x - restore.position.x) < 1e-6);
+    assert.ok(Math.abs(entry.current.position.y - restore.position.y) < 1e-6);
+    assert.ok(Math.abs(entry.current.position.z - restore.position.z) < 1e-6);
+    assert.equal(motion.isBouncing('a'), false);
+  });
+
+  it('reduceMotion 下直設最終值，不做抖動', () => {
+    const motion = new MotionController();
+    motion.track('a', 'base', { position: { x: 0, y: 0, z: 0 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, scale: 1 });
+    motion.push(
+      'a',
+      { position: { x: 0.5, y: MOTION.dragLift, z: 0 }, rotation: { yaw: 0, pitch: 0, roll: 0 }, scale: 1.1 },
+      { state: 'drag', easing: 'linear', duration: 0 },
+    );
+    const restore = { position: { x: 0.1, y: 0.2, z: -0.3 }, rotation: { yaw: 0, pitch: 0, roll: 0 } };
+    motion.playBounce('a', restore);
+    motion.update(0.016, true);
+    const entry = motion.get('a');
+    assert.ok(entry);
+    assert.equal(entry.current.position.x, restore.position.x);
+    assert.equal(entry.current.position.y, restore.position.y);
+    assert.equal(entry.current.position.z, restore.position.z);
+    assert.equal(motion.isBouncing('a'), false);
+  });
+
+  it('bounce 抖動振幅常數為 ±0.03m 上界', () => {
+    assert.equal(MOTION.bounceShake, 0.03);
+    assert.ok(MOTION.bounceFlash > 0 && MOTION.bounceFlash <= 0.25);
+  });
+});
+
+describe('狀態件面板軌跡（抽屜／盒蓋／窗簾）', () => {
+  it('抽屜面板沿 z 軸滑出，記錄 baseZ', () => {
+    const item = itemByMeshId('drawer-box');
+    assert.ok(item);
+    const built = buildItemMesh(item);
+    assert.ok(built.stateful);
+    assert.equal(built.stateful.kind, 'drawer');
+    const panel = built.stateful.panel;
+    assert.equal(panel.position.z, panel.userData.baseZ);
+  });
+
+  it('盒蓋掛在鉸鏈樞紐群組下，起始翻角為 0', () => {
+    const item = itemByMeshId('box-lid');
+    assert.ok(item);
+    const built = buildItemMesh(item);
+    assert.ok(built.stateful);
+    assert.equal(built.stateful.kind, 'lid');
+    assert.ok(built.stateful.hinge instanceof THREE.Group);
+    assert.equal(built.stateful.hinge?.rotation.x, 0);
+  });
+
+  it('窗簾面板沿 x 位移，記錄 baseX 與收攏偏移 openX', () => {
+    const item = itemByMeshId('curtain-panel');
+    assert.ok(item);
+    const built = buildItemMesh(item);
+    assert.ok(built.stateful);
+    assert.equal(built.stateful.kind, 'curtain');
+    const panel = built.stateful.panel;
+    assert.equal(panel.userData.baseX, 0);
+    assert.ok(Number(panel.userData.openX) < 0);
+  });
+
+  it('面板補間時長落在 GDD 6.5 區間 120–180ms', () => {
+    assert.ok(MOTION.panelDuration >= 0.12 && MOTION.panelDuration <= 0.18);
+  });
+});
+
+describe('慶祝粒子層（GDD 6.5）', () => {
+  it('enabled=false 時不生成粒子', () => {
+    const scene = new THREE.Scene();
+    const layer = new ParticleLayer(scene);
+    layer.spawn([{ x: 0, y: 1, z: 0 }], { enabled: false });
+    assert.equal(layer.activeCount, 0);
+    layer.dispose();
+  });
+
+  it('enabled=true 時生成 24–40 顆，update 推進後臨壽命移除', () => {
+    const scene = new THREE.Scene();
+    const layer = new ParticleLayer(scene);
+    layer.spawn([{ x: 0, y: 1, z: 0 }, { x: 0.2, y: 1.2, z: -0.1 }], { enabled: true, count: 30 });
+    assert.ok(layer.activeCount >= PARTICLE.minCount);
+    assert.ok(layer.activeCount <= PARTICLE.maxCount);
+    let t = 0;
+    while (t < PARTICLE.lifetime + 0.1) {
+      layer.update(0.016);
+      t += 0.016;
+    }
+    assert.equal(layer.activeCount, 0);
+    layer.dispose();
+  });
+
+  it('dispose 釋放群組與共享資源，重複 dispose 不拋錯', () => {
+    const scene = new THREE.Scene();
+    const layer = new ParticleLayer(scene);
+    layer.spawn([{ x: 0, y: 1, z: 0 }], { enabled: true });
+    layer.dispose();
+    layer.dispose();
+    assert.equal(layer.activeCount, 0);
   });
 });

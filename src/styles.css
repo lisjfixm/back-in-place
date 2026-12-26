@@ -516,6 +516,46 @@ body,
   border-radius: var(--radius-sm);
 }
 
+.reference-pair {
+  display: flex;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+
+.reference-pair-item {
+  flex: 1 1 160px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.reference-pair-label {
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.reference-pair .reference-canvas {
+  max-width: 100%;
+}
+
+/* 過場暖色疊層：結算浮層出現前淡入淡出（GDD 6.5 過場轉暖） */
+.warm-transition {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 40%, rgba(200, 98, 60, 0.28), rgba(243, 233, 215, 0.12));
+  animation: warm-fade 500ms ease-in-out forwards;
+}
+
+@keyframes warm-fade {
+  0% { opacity: 0; }
+  35% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 /* 暫存欄 */
 
 .sidebar {

@@ -59,6 +59,14 @@ const BUS_DEFAULT_GAIN: Record<BusName, number> = {
 const THROTTLE_MS = 80;
 const THROTTLE_SECOND_SCALE = 0.7;
 
+/** BGM 氛圍循環參數（GDD 6.4 書房氛圍，70 BPM） */
+const AMBIENT_BPM = 70;
+const AMBIENT_EIGHTH_SEC = 60 / AMBIENT_BPM / 2;
+/** 鋪底和弦：C 大三和弦低把位（C3 E3 G3） */
+const AMBIENT_PAD_FREQ = [130.81, 164.81, 196.0];
+/** 分解和弦點綴：C5 E5 G5 E5 循環 */
+const AMBIENT_ARP_FREQ = [523.25, 659.25, 783.99, 659.25];
+
 const C5 = 523.25;
 const E5 = 659.25;
 const G5 = 783.99;
@@ -148,7 +156,11 @@ export class AudioManager {
   private sfxMuted = false;
   private musicMuted = false;
   private lastPlayAt = new Map<SfxEventId, { at: number; count: number }>();
-  private musicNodes: { osc: OscillatorNode; gain: GainNode }[] = [];
+  private ambientPad: { osc: OscillatorNode; gain: GainNode }[] = [];
+  private ambientPlucks: OscillatorNode[] = [];
+  private ambientTimer: number | null = null;
+  private ambientStarted = false;
+  private arpStep = 0;
   private duckTimer: number | null = null;
 
   /** 首次互動時呼叫，解鎖 AudioContext；失敗保持靜音不彈錯 */
@@ -322,35 +334,103 @@ export class AudioManager {
     }, 600);
   }
 
-  /** BGM 占位：低音量雙正弦墊樂循環；成品配樂後續輪次替換 */
-  startMusicPlaceholder(): void {
-    if (!this.ctx || this.musicNodes.length > 0) return;
+  /** BGM 氛圍循環：鋪底長音和弦＋分解和弦點綴，音量明顯低於 SFX，走 music 匯 */
+  startMusicAmbient(): void {
+    if (!this.ctx || this.ambientStarted) return;
     const music = this.buses.get('music');
     if (!music) return;
-    [196, 294].forEach((freq) => {
-      const osc = this.ctx!.createOscillator();
+    this.ambientStarted = true;
+    const ctx = this.ctx;
+
+    // 第一層：鋪底長音和弦（持續振盪，音量壓低）
+    AMBIENT_PAD_FREQ.forEach((freq) => {
+      const osc = ctx.createOscillator();
       osc.type = 'sine';
       osc.frequency.value = freq;
-      const gain = this.ctx!.createGain();
-      gain.gain.value = 0.06;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.05;
       osc.connect(gain);
       gain.connect(music);
       osc.start();
-      this.musicNodes.push({ osc, gain });
+      this.ambientPad.push({ osc, gain });
     });
+
+    // 第二層：分解和弦點綴，70 BPM 八分音符節奏循環
+    const schedulePluck = () => {
+      if (!this.ctx) return;
+      const note = AMBIENT_ARP_FREQ[this.arpStep % AMBIENT_ARP_FREQ.length];
+      this.arpStep += 1;
+      this.playAmbientPluck(note);
+    };
+    schedulePluck();
+    this.ambientTimer = window.setInterval(schedulePluck, AMBIENT_EIGHTH_SEC * 1000);
   }
 
-  stopMusicPlaceholder(): void {
-    this.musicNodes.forEach(({ osc, gain }) => {
+  private playAmbientPluck(freq: number): void {
+    const ctx = this.ctx;
+    const music = this.buses.get('music');
+    if (!ctx || !music) return;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = freq;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1400;
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.1, now + 0.02);
+    gain.gain.linearRampToValueAtTime(0, now + 0.35);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(music);
+    osc.start(now);
+    osc.stop(now + 0.4);
+    this.ambientPlucks.push(osc);
+    osc.onended = () => {
+      osc.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+      this.ambientPlucks = this.ambientPlucks.filter((o) => o !== osc);
+    };
+  }
+
+  stopMusicAmbient(): void {
+    if (this.ambientTimer !== null) {
+      window.clearInterval(this.ambientTimer);
+      this.ambientTimer = null;
+    }
+    this.ambientPad.forEach(({ osc, gain }) => {
       osc.stop();
       osc.disconnect();
       gain.disconnect();
     });
-    this.musicNodes = [];
+    this.ambientPad = [];
+    this.ambientPlucks.forEach((osc) => {
+      try {
+        osc.stop();
+      } catch {
+        // 已停止的振盪器忽略
+      }
+      osc.disconnect();
+    });
+    this.ambientPlucks = [];
+    this.ambientStarted = false;
+    this.arpStep = 0;
+  }
+
+  /** 相容舊方法名：內部轉接至氛圍循環 */
+  startMusicPlaceholder(): void {
+    this.startMusicAmbient();
+  }
+
+  /** 相容舊方法名：內部轉接至氛圍循環 */
+  stopMusicPlaceholder(): void {
+    this.stopMusicAmbient();
   }
 
   dispose(): void {
-    this.stopMusicPlaceholder();
+    this.stopMusicAmbient();
     if (this.duckTimer !== null) window.clearTimeout(this.duckTimer);
     if (this.ctx) {
       void this.ctx.close();

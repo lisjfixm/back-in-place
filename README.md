@@ -1,7 +1,7 @@
 # 物歸原位 · Back in Place
 
 3D 休閒整理收納解謎：觀察原樣快照 → 比對亂局 → 把散落物件一一放回原位。
-目前為 v0.2 視覺大修版：書房包 8 關可從主選單一路玩到結算，程序化 low-poly 房間家具、物件造型、燈光陰影與 rAF 補間手感齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
+目前為 v0.3 手感與補殘打磨版：書房包 8 關可從主選單一路玩到結算，程序化 low-poly 房間家具、物件造型、燈光陰影、rAF 補間手感、吸附預覽、彈回軌道、慶祝粒子與氛圍 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
 
 ## 啟動方式
 
@@ -20,6 +20,36 @@ npm run dev       # 開發伺服器，埠 3000
 | `npm run lint` | `tsc --noEmit` 型別檢查 |
 | `npm test` | 執行 node:test 邏輯單元測試（tsx --test） |
 | `npm run scan` | 題庫離線掃描：Schema 校驗、件數／槽位／機制盤點 |
+
+## 第四輪：手感與補殘打磨（v0.3）
+
+### 吸附預覽與彈回手感
+
+- **snap-preview**：拖拽中指標依距離＋accept 標籤選出唯一候選槽（吸附球內最近者，多候選不取模糊匹配），槽位輪廓轉成功色並呼吸脈動，進入／離開熱區才觸發預覽音效。
+- **bounce-back**：未命中走獨立 180ms ease-in-out 軌道回到拖拽前座標，前段疊 ±0.03m 遞減抖動與約 200ms 錯誤紅邊閃現；與上鎖軌道分軌，互不打斷；`reduceMotion` 下直設最終值，不做抖動與閃現。
+
+### 狀態件動畫
+
+- 抽屜沿 z 軸滑出／收回；盒蓋繞後緣鉸鏈小角度翻轉；窗簾沿 x 位移。開合走 150ms ease-out 補間，由離散 `open／leveled` 狀態驅動。
+
+### 過場與回饋
+
+- **慶祝粒子**：最後一件上鎖後由物件位置噴出暖色光點（24–40 顆、壽命 0.6s、上浮散開），共享一份小幾何與材質，粒子層可獨立 dispose；`settings.particles` 關閉時不生成。
+- **過場暖色疊層**：結算浮層出現前短暫暖色径向疊層淡入淡出（500ms）；`reduceMotion` 下縮至近即時。
+- **參考快照對照**：參考圖開啟時同時擷取 home 整齊快照與當前狀態快照並排對照；`none` 模式不渲染。
+- **觸覺回饋**：上鎖／誤觸／過關依 `navigator.vibrate` 觸發對應圖案；設定關閉或環境不支援時靜默跳過。
+
+### 暫存欄雙向路徑
+
+- 物件可擱置進暫存欄（格位分配、滿格拒絕），也可從欄位取回舞台並還原 scrambled 姿態；格位、旗標同步進草稿與 undo 歷史；暫存欄物件在舞台隱藏且排除拾取。
+
+### BGM 與音訊
+
+- 占位雙正弦循環換成 70 BPM 書房氛圍循環：鋪底 C 大三和弦長音＋C5/E5/G5/E5 分解和弦點綴，走 music 匯、音量明顯低於 SFX，ducking 規則沿用；結算 `level-clear` 與星等 `star-pop` 鏈路保留。
+
+### 效能整理
+
+- 房間牆面／地板／層板等重複材質走快取共享；粒子共享幾何與材質；dispose 覆蓋粒子層、槽位、家具、物件、材質與快取材質。渲染器暴露 `performanceStats()` 回報 draw call／三角形數（headless 未 init 回 0）。
 
 ## 第三輪：視覺與手感大修（v0.2）
 
@@ -97,15 +127,16 @@ npm run dev       # 開發伺服器，埠 3000
 
 ## 尚未實作（Stub）
 
-- snap-preview 鄰近槽距判定尚未接 SnapResolver；bounce 彈回走快照還原＋idle 補間，尚未用獨立 180ms ease-in-out 軌道與短紅邊閃現。
-- 靜態家具／同款書杯尚未合併 InstancedMesh／共享幾何；抽屜外滑、盒蓋升降僅面板平移，尚無翻轉掀角動畫。
-- 粒子慶祝效果、觸覺回饋、過場濾色轉暖、reference thumbnail 覆層仍是既有行為；BGM 為雙正弦占位循環。
-- 暫存欄拖入互動（把物件拖到側邊欄）尚未接拖拽路徑，目前僅支持取回。
+- 物件級幾何共享尚未做：書本／杯盞 footprint 各異，幾何仍逐件建立；後續可在尺寸分級（S/M/L）內再做幾何快取或 InstancedMesh。
+- 狀態件開角／滑出距離為程式內預設值，尚未由題庫狀態參數覆寫；盒蓋僅翻轉、無開合阻尼細節。
+- 粒子目前用平面幾何（非 billboard），側角下會縮成線；如需全角度可改 `Sprite`／`SpriteMaterial`。
+- BGM 調度用 `setInterval`（非 sample-accurate lookahead）；實際配樂替換時可再換同步策略。
+- Undo 還原暫存欄格位時由控制器重新分配自由格位，不保證回到撤回前的精確索引。
 - GLB 模型載入、其餘四包＋浴室題庫、多語切換、排行、PWA 打包、雲存檔：本輪範圍外。
 
 ## 環境說明
 
-驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（102 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
+驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（128 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
 執行期 WebGL 上下文初始化失敗屬環境限制，不視為程式碼 bug；舞台掛載失敗時畫面顯示友善提示。
 
 ## 目錄概覽
@@ -118,10 +149,10 @@ src/
   schema/       zod 校驗
   state/        zustand store、存檔型別、UI 路由型別
   modules/
-    visual/     房間家具建造器、物件造型建造器、暖色盤、補間狀態機
+    visual/     房間家具建造器、物件造型建造器、暖色盤、補間狀態機、慶祝粒子層
     其餘        場景渲染／輸入／拖拽／吸附／上鎖／歷史／星評／提示／參考圖／暫存欄／存檔
-  audio/        AudioManager 與跨層單例
-  utils/        常數、容差純函式、解鎖規則、格式化
-  test/         node:test 單元測試（含 visual 建造器與補間器）
+  audio/        AudioManager 與跨層單例（SFX＋氛圍 BGM）
+  utils/        常數、容差純函式、解鎖規則、格式化、觸覺回饋
+  test/         node:test 單元測試（含 visual 建造器、補間器、粒子、音訊降級與觸覺）
 tools/          題庫掃描腳本
 ```

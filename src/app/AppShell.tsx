@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useGameStore } from '../state/useGameStore';
 import { SaveStore } from '../modules/SaveStore';
 import { getLevel } from '../data/registry';
-import { audioBus } from '../audio/audioBus';
+import { audioBus, startAmbient } from '../audio/audioBus';
 import MainMenu from './screens/MainMenu';
 import PackMenu from './screens/PackMenu';
 import LevelSelect from './screens/LevelSelect';
@@ -32,7 +32,10 @@ export default function AppShell() {
       const level = getLevel(saved.draft.levelId);
       if (level) useGameStore.getState().actions.loadLevel(level);
     }
-    const unlock = () => audioBus.unlock();
+    const unlock = () => {
+      audioBus.unlock();
+      startAmbient();
+    };
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
     return () => {

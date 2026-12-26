@@ -15,6 +15,9 @@ import {
 
 export type Anchor = 'base' | 'center';
 
+/** 狀態件面板動畫軌跡種類：抽屜 z 滑出／盒蓋鉸鏈翻轉／窗簾 x 位移 */
+export type PanelKind = 'drawer' | 'lid' | 'curtain';
+
 export type BuiltItem = {
   group: THREE.Group;
   /** base＝原點在底面中心；center＝原點在幾何中心（掛牆件） */
@@ -23,8 +26,8 @@ export type BuiltItem = {
   height: number;
   /** 拾取代理（尺寸包住 footprint），userData.itemId 掛在上面 */
   hitProxy: THREE.Mesh;
-  /** 抽屜／盒蓋可滑動面板（stateful 件） */
-  stateful?: { panel: THREE.Mesh };
+  /** 抽屜／盒蓋／窗簾可動面板（stateful 件） */
+  stateful?: { panel: THREE.Mesh; hinge?: THREE.Group; kind: PanelKind };
   /** 命中的造型模板 id */
   meshId: string;
   /** 是否退回 fallback 方塊 */
@@ -63,7 +66,7 @@ export function buildItemMesh(item: Item): BuiltItem {
   const anchor = resolveAnchor(item, meshId);
 
   const body = new THREE.Group();
-  let statefulPanel: THREE.Mesh | undefined;
+  let stateful: BuiltItem['stateful'];
   let fallback = false;
 
   switch (meshId) {
@@ -110,10 +113,10 @@ export function buildItemMesh(item: Item): BuiltItem {
       body.add(buildOrnament(fp, mainColor));
       break;
     case 'drawer-box':
-      body.add(buildDrawer(fp, mainColor, (panel) => { statefulPanel = panel; }));
+      body.add(buildDrawer(fp, mainColor, (d) => { stateful = d; }));
       break;
     case 'box-lid':
-      body.add(buildBoxLid(fp, mainColor, (panel) => { statefulPanel = panel; }));
+      body.add(buildBoxLid(fp, mainColor, (d) => { stateful = d; }));
       break;
     case 'camera-box':
       body.add(buildCamera(fp, mainColor));
@@ -125,7 +128,7 @@ export function buildItemMesh(item: Item): BuiltItem {
       body.add(buildCushion(fp, mainColor));
       break;
     case 'curtain-panel':
-      body.add(buildCurtain(fp, mainColor));
+      body.add(buildCurtain(fp, mainColor, (d) => { stateful = d; }));
       break;
     case 'figurine':
       body.add(buildFigurine(fp, mainColor));
@@ -180,7 +183,7 @@ export function buildItemMesh(item: Item): BuiltItem {
     anchor,
     height: fp.h,
     hitProxy,
-    stateful: statefulPanel ? { panel: statefulPanel } : undefined,
+    stateful,
     meshId,
     fallback,
   };
@@ -446,7 +449,7 @@ function buildOrnament(fp: { w: number; d: number; h: number }, color: string): 
 function buildDrawer(
   fp: { w: number; d: number; h: number },
   color: string,
-  attach: (panel: THREE.Mesh) => void,
+  attach: (d: { panel: THREE.Mesh; kind: PanelKind }) => void,
 ): THREE.Group {
   const g = new THREE.Group();
   const cabinet = makeBox(fp.w, fp.h, fp.d, color);
@@ -455,7 +458,7 @@ function buildDrawer(
   const panel = makeBox(fp.w * 0.92, fp.h * 0.7, 0.02, STUDY_PALETTE.lightWood, { roughness: 0.85 });
   panel.position.set(0, fp.h / 2, fp.d / 2 + 0.01);
   panel.userData.baseZ = panel.position.z;
-  attach(panel);
+  attach({ panel, kind: 'drawer' });
   g.add(panel);
   return g;
 }
@@ -463,18 +466,21 @@ function buildDrawer(
 function buildBoxLid(
   fp: { w: number; d: number; h: number },
   color: string,
-  attach: (panel: THREE.Mesh) => void,
+  attach: (d: { panel: THREE.Mesh; hinge: THREE.Group; kind: PanelKind }) => void,
 ): THREE.Group {
   const g = new THREE.Group();
   const bodyH = fp.h * 0.7;
   const body = makeBox(fp.w, bodyH, fp.d, color);
   body.position.y = bodyH / 2;
   g.add(body);
+  // 鉸鏈樞紐：後緣頂部，盒蓋繞 x 軸小角度翻轉（非垂直平移）
+  const hinge = new THREE.Group();
+  hinge.position.set(0, bodyH, -fp.d / 2);
   const lid = makeBox(fp.w * 0.96, fp.h * 0.3, fp.d * 0.96, STUDY_PALETTE.lightWood, { roughness: 0.85 });
-  lid.position.y = bodyH + fp.h * 0.15;
-  lid.userData.baseY = lid.position.y;
-  attach(lid);
-  g.add(lid);
+  lid.position.set(0, fp.h * 0.15, fp.d / 2);
+  hinge.add(lid);
+  g.add(hinge);
+  attach({ panel: lid, hinge, kind: 'lid' });
   return g;
 }
 
@@ -502,17 +508,25 @@ function buildCushion(fp: { w: number; d: number; h: number }, color: string): T
   return g;
 }
 
-function buildCurtain(fp: { w: number; d: number; h: number }, color: string): THREE.Group {
+function buildCurtain(
+  fp: { w: number; d: number; h: number },
+  color: string,
+  attach: (d: { panel: THREE.Mesh; kind: PanelKind }) => void,
+): THREE.Group {
   const g = new THREE.Group();
   const panel = makeBox(fp.w, fp.h, 0.02, color, { roughness: 0.95 });
-  g.add(panel);
+  panel.userData.baseX = 0;
+  // 開合沿 x 位移：打開時向一側收攏的偏移量（公尺）
+  panel.userData.openX = -fp.w * 0.55;
   const folds = 4;
   for (let i = 0; i < folds; i += 1) {
     const x = -fp.w / 2 + (fp.w / (folds - 1)) * i;
     const fold = makeBox(0.015, fp.h, 0.024, STUDY_PALETTE.lightWood, { roughness: 0.95 });
     fold.position.x = x;
-    g.add(fold);
+    panel.add(fold);
   }
+  g.add(panel);
+  attach({ panel, kind: 'curtain' });
   return g;
 }
 

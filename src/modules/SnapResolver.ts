@@ -21,7 +21,11 @@ function slotAcceptsItem(slot: Slot, item: Item): boolean {
   return false;
 }
 
-export function resolveSnap(
+/**
+ * 掃描全部槽位：在可容納且落在吸附球內的候選中取最近者。
+ * 多候選時只回傳最近槽，不做模糊匹配；標籤不符與超出半徑分開記錄 reason。
+ */
+function pickBestSlot(
   item: Item,
   position: Vec3,
   slots: Slot[],
@@ -47,6 +51,28 @@ export function resolveSnap(
   if (best) return { slot: best, reason: 'accepted', distance: bestDistance };
   const reason = hasAccepting ? 'out-of-radius' : 'not-accepted';
   return { slot: null, reason, distance: Infinity };
+}
+
+export function resolveSnap(
+  item: Item,
+  position: Vec3,
+  slots: Slot[],
+  positionTolerance: number,
+): SnapResult {
+  return pickBestSlot(item, position, slots, positionTolerance);
+}
+
+/**
+ * 拖拽中指標預覽：回傳目前唯一高亮候選槽位（吸附球內最近者）。
+ * 語義與釋放判定一致，但供 UI 即時高亮；無候選時 reason 標明不符或超出半徑。
+ */
+export function resolvePreviewSlot(
+  item: Item,
+  position: Vec3,
+  slots: Slot[],
+  positionTolerance: number,
+): SnapResult {
+  return pickBestSlot(item, position, slots, positionTolerance);
 }
 
 /** 槽位是否已被占用（maxItems 預設 1）；v1.0 單件槽位為主 */

@@ -10,6 +10,8 @@ export type RuntimeItem = {
   locked: boolean;
   /** 是否位於暫存欄 */
   inSidebar: boolean;
+  /** 暫存欄格位索引（0..SIDEBAR_CAPACITY-1）；不在欄中時省略 */
+  sidebarSlot?: number;
   /** 干擾物標記（不參與過關判定） */
   distractor: boolean;
 };

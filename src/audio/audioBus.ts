@@ -10,3 +10,13 @@ export const audioBus = new AudioManager();
 export function playSfx(id: SfxEventId, starIndex = 0): void {
   audioBus.playSfx(id, starIndex);
 }
+
+/** 啟動 BGM 氛圍循環；無 AudioContext 時靜默降級 */
+export function startAmbient(): void {
+  audioBus.startMusicAmbient();
+}
+
+/** 停止 BGM 氛圍循環並釋放循環節點 */
+export function stopAmbient(): void {
+  audioBus.stopMusicAmbient();
+}

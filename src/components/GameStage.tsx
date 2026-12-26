@@ -7,7 +7,8 @@ import { DragController, type DragSnapshot } from '../modules/DragController';
 import { LockController } from '../modules/LockController';
 import { ReferenceViewer } from '../modules/ReferenceViewer';
 import { HintSystem, type HintStage } from '../modules/HintSystem';
-import { InventoryController } from '../modules/InventoryController';
+import { resolvePreviewSlot } from '../modules/SnapResolver';
+import { triggerHaptic } from '../utils/haptic';
 import { DRAG_LIFT } from '../utils/constants';
 import type { Level } from '../types';
 import { formatTime } from '../utils/format';
@@ -28,21 +29,26 @@ type ReferenceHud = {
   mode: Level['reference']['mode'];
 };
 
+type SnapshotPair = { home: ImageData | null; current: ImageData | null };
+
 export default function GameStage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sidebarRef = useRef<HTMLElement | null>(null);
   const rendererRef = useRef<SceneRenderer | null>(null);
   const inputRef = useRef<InputController | null>(null);
   const dragRef = useRef<DragController | null>(null);
   const lockRef = useRef<LockController | null>(null);
   const viewerRef = useRef<ReferenceViewer | null>(null);
   const hintRef = useRef<HintSystem | null>(null);
-  const inventoryRef = useRef<InventoryController | null>(null);
   const levelRef = useRef<Level | null>(null);
+  /** 上一幀預覽候選槽，避免重複觸發預覽音效與高亮 */
+  const lastPreviewSlotRef = useRef<string | null>(null);
 
   const [webglReady, setWebglReady] = useState(true);
   const [referenceHud, setReferenceHud] = useState<ReferenceHud | null>(null);
   const [hintRemaining, setHintRemaining] = useState(0);
-  const [snapshot, setSnapshot] = useState<ImageData | null>(null);
+  const [pairSnapshots, setPairSnapshots] = useState<SnapshotPair>({ home: null, current: null });
+  const [warmFlash, setWarmFlash] = useState(false);
 
   const actions = useGameStore((s) => s.actions);
   const runtimeItems = useGameStore((s) => s.scene.runtimeItems);
@@ -75,7 +81,6 @@ export default function GameStage() {
     lock.configure(level);
     const viewer = new ReferenceViewer(level.reference);
     const hints = new HintSystem(level.hint);
-    const inventory = new InventoryController();
     const drag = new DragController({
       beginDrag: actions.beginDrag,
       moveDrag: actions.moveDrag,
@@ -88,7 +93,6 @@ export default function GameStage() {
     lockRef.current = lock;
     viewerRef.current = viewer;
     hintRef.current = hints;
-    inventoryRef.current = inventory;
     dragRef.current = drag;
 
     setReferenceHud({
@@ -101,6 +105,11 @@ export default function GameStage() {
     setHintRemaining(hints.remaining);
 
     const world = new THREE.Vector3();
+
+    const clearPreview = () => {
+      lastPreviewSlotRef.current = null;
+      renderer.setSnapPreview(null, null);
+    };
 
     const refreshReference = () => {
       const st = viewer.getState();
@@ -147,18 +156,45 @@ export default function GameStage() {
       const sample = input.sample(event);
       if (!input.intersectDragPlane(sample, world)) return;
       const pending = drag.pendingItemId;
-      if (pending) drag.move(pending, { x: world.x, y: world.y, z: world.z }, sample.clientX, sample.clientY);
+      if (!pending) return;
+      const accepted = drag.move(pending, { x: world.x, y: world.y, z: world.z }, sample.clientX, sample.clientY);
+      if (!accepted) return;
+
+      // 吸附預覽：依落點選唯一候選槽，進入／離開熱區才更新高亮與音效
+      const def = levelRef.current?.items.find((it) => it.id === pending);
+      if (!def) return;
+      const result = resolvePreviewSlot(def, world, level.slots, level.validation.tolerance.position);
+      const slotId = result.slot?.id ?? null;
+      if (slotId !== lastPreviewSlotRef.current) {
+        lastPreviewSlotRef.current = slotId;
+        renderer.setSnapPreview(slotId, pending);
+        if (slotId) playSfx('snap-preview');
+      }
     };
 
     const onPointerLeave = () => {
       actions.setHover(null);
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (event: PointerEvent) => {
       const snapshotState = drag.release();
       if (!snapshotState) return;
       const def = levelRef.current?.items.find((it) => it.id === snapshotState.itemId);
       if (!def) return;
+
+      // 釋放於暫存欄區域：擱置到暫存欄（雙向路徑）
+      const sidebar = sidebarRef.current;
+      if (sidebar) {
+        const r = sidebar.getBoundingClientRect();
+        const overSidebar =
+          event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
+        if (overSidebar) {
+          if (actions.putToSidebar(snapshotState.itemId)) playSfx('sidebar-load');
+          clearPreview();
+          return;
+        }
+      }
+
       const outcome = lock.drop(def, snapshotState.state.position);
       if (outcome.locked) {
         actions.lockItem(snapshotState.itemId, outcome.slotId);
@@ -166,12 +202,21 @@ export default function GameStage() {
         actions.clearWrongStreak();
         actions.touchIdle();
         playSfx('lock-success');
+        triggerHaptic('lock', { vibration: useGameStore.getState().settings.vibration });
+        clearPreview();
         checkSolved();
       } else {
         actions.restoreItem(snapshotState.itemId, snapshotState.state);
         actions.markMiss();
         playSfx('error-bounce');
         audioBus.duckMusic();
+        triggerHaptic('error', { vibration: useGameStore.getState().settings.vibration });
+        // 彈回獨立軌道：180ms ease-in-out 回到拖拽前座標，疊短暫紅邊與小震動
+        renderer.playBounce(snapshotState.itemId, {
+          position: snapshotState.state.position,
+          rotation: snapshotState.state.rotation,
+        });
+        clearPreview();
       }
     };
 
@@ -181,6 +226,14 @@ export default function GameStage() {
       const interactable = def.items.filter((it) => it.interactable);
       const locked = useGameStore.getState().scene.runtimeItems.filter((it) => it.locked).length;
       if (locked >= interactable.length) {
+        triggerHaptic('clear', { vibration: useGameStore.getState().settings.vibration });
+        const origins = useGameStore
+          .getState()
+          .scene.runtimeItems.filter((it) => it.locked)
+          .map((it) => ({ x: it.state.position.x, y: it.state.position.y, z: it.state.position.z }));
+        renderer.celebrate(origins, useGameStore.getState().settings.particles);
+        setWarmFlash(true);
+        window.setTimeout(() => setWarmFlash(false), 500);
         window.setTimeout(() => actions.completeLevel(), 350);
       }
     };
@@ -198,8 +251,8 @@ export default function GameStage() {
     window.addEventListener('resize', onResize);
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
-    canvas.addEventListener('pointerup', onPointerUp);
-    canvas.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     canvas.addEventListener('pointerleave', onPointerLeave);
     window.addEventListener('keydown', onKeyDown);
 
@@ -240,8 +293,8 @@ export default function GameStage() {
       window.removeEventListener('keydown', onKeyDown);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       drag.cancel();
       renderer.dispose();
@@ -261,15 +314,16 @@ export default function GameStage() {
     );
   }, [runtimeItems, hoverId, dragId, selectedId, hintTargetId, hintReveal, settings.reduceMotion]);
 
-  // 參考圖開啟時擷取 home 狀態快照作為覆層
+  // 參考圖開啟時同時擷取 home 整齊快照與當前狀態快照做對照
   useEffect(() => {
     if (!referenceHud?.open) {
-      setSnapshot(null);
+      setPairSnapshots({ home: null, current: null });
       return;
     }
     const renderer = rendererRef.current;
-    const captured = renderer?.captureHome() ?? null;
-    setSnapshot(captured);
+    const home = renderer?.captureHome() ?? null;
+    const current = renderer?.captureCurrent() ?? null;
+    setPairSnapshots({ home, current });
   }, [referenceHud?.open]);
 
   const toggleReference = () => {
@@ -328,6 +382,8 @@ export default function GameStage() {
       <canvas ref={canvasRef} className="game-canvas" />
       {!webglReady && <div className="stage-fallback">目前環境不支援 WebGL，本輪以離線校驗與邏輯測試驗證。</div>}
 
+      {warmFlash && <div className="warm-transition" aria-hidden="true" />}
+
       <div className="stage-hud">
         <div className="hud-left">
           <button type="button" className="hud-btn" onClick={() => { playSfx('back-cancel'); actions.goto('levels'); }}>
@@ -374,18 +430,31 @@ export default function GameStage() {
       {referenceHud?.open && (
         <div className="reference-overlay">
           <div className="reference-panel">
-            <div className="reference-panel-title">整齊參考圖</div>
-            {snapshot ? (
-              <ReferenceSnapshotCanvas image={snapshot} />
-            ) : (
-              <div className="reference-placeholder">參考快照占位；實機 WebGL 環境顯示離屏渲染結果。</div>
-            )}
+            <div className="reference-panel-title">整齊參考對照</div>
+            <div className="reference-pair">
+              <div className="reference-pair-item">
+                <div className="reference-pair-label">整齊參考</div>
+                {pairSnapshots.home ? (
+                  <ReferenceSnapshotCanvas image={pairSnapshots.home} />
+                ) : (
+                  <div className="reference-placeholder">參考快照占位；實機 WebGL 環境顯示離屏渲染結果。</div>
+                )}
+              </div>
+              <div className="reference-pair-item">
+                <div className="reference-pair-label">目前狀態</div>
+                {pairSnapshots.current ? (
+                  <ReferenceSnapshotCanvas image={pairSnapshots.current} />
+                ) : (
+                  <div className="reference-placeholder">目前快照占位；實機 WebGL 環境顯示離屏渲染結果。</div>
+                )}
+              </div>
+            </div>
             <button type="button" className="btn" onClick={toggleReference}>關閉參考</button>
           </div>
         </div>
       )}
 
-      <aside className="sidebar">
+      <aside className="sidebar" ref={sidebarRef}>
         <div className="sidebar-title">暫存欄</div>
         <div className="sidebar-slots">
           {sidebarItems.length === 0 && <div className="sidebar-empty">暫無擱置物件</div>}

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { useGameStore } from '../state/useGameStore';
 import { defaultSaveData } from '../state/save.types';
+import { SIDEBAR_CAPACITY } from '../modules/InventoryController';
 import type { Level } from '../types';
 
 function makeLevel(): Level {
@@ -58,6 +59,15 @@ function resetStore() {
   useGameStore.setState({ scene: { ...useGameStore.getState().scene, levelRef: null, runtimeItems: [] } });
 }
 
+function makeLevelWithIds(ids: string[]): Level {
+  const base = makeLevel();
+  return {
+    ...base,
+    id: 'test-level-multi',
+    items: ids.map((id) => ({ ...base.items[0], id, tags: ['book'] })),
+  };
+}
+
 test('completeLevel：寫入關卡紀錄、累加統計、清空草稿並生成相簿條目', () => {
   resetStore();
   const actions = useGameStore.getState().actions;
@@ -106,4 +116,85 @@ test('resetSettings：還原全部預設值', () => {
   assert.equal(settings.sfxMute, false);
   assert.equal(settings.particles, true);
   assert.equal(settings.hintIdleSec, 60);
+});
+
+test('暫存欄：放入後標記格位，取回清除旗標並還原 scrambled 姿態', () => {
+  resetStore();
+ const actions = useGameStore.getState().actions;
+  actions.loadLevel(makeLevel());
+  assert.equal(actions.putToSidebar('item-1'), true);
+
+  let item = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'item-1');
+  assert.ok(item);
+  assert.equal(item.inSidebar, true);
+  assert.equal(item.sidebarSlot, 0);
+
+  actions.takeFromSidebar('item-1');
+  item = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'item-1');
+  assert.ok(item);
+  assert.equal(item.inSidebar, false);
+  assert.equal(item.sidebarSlot, undefined);
+  assert.deepEqual(item.state.position, { x: 0.3, y: 0.02, z: 0.3 });
+});
+
+test('暫存欄：格位取回後釋放，可被新物件重用', () => {
+  resetStore();
+  const actions = useGameStore.getState().actions;
+  actions.loadLevel(makeLevelWithIds(['a', 'b']));
+  assert.equal(actions.putToSidebar('a'), true);
+  assert.equal(actions.putToSidebar('b'), true);
+  actions.takeFromSidebar('a');
+  assert.equal(actions.putToSidebar('b'), true); // 已在欄中不重複分配
+  actions.loadLevel(makeLevelWithIds(['a', 'b', 'c']));
+  assert.equal(actions.putToSidebar('a'), true);
+  assert.equal(actions.putToSidebar('b'), true);
+  actions.takeFromSidebar('a');
+  assert.equal(actions.putToSidebar('c'), true);
+  const c = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'c');
+  assert.equal(c?.sidebarSlot, 0);
+});
+
+test('暫存欄：滿格時拒絕放入，狀態不變更', () => {
+  resetStore();
+  const actions = useGameStore.getState().actions;
+  const ids = Array.from({ length: SIDEBAR_CAPACITY + 1 }, (_, i) => `x${i}`);
+  actions.loadLevel(makeLevelWithIds(ids));
+  for (let i = 0; i < SIDEBAR_CAPACITY; i += 1) {
+    assert.equal(actions.putToSidebar(`x${i}`), true);
+  }
+  assert.equal(actions.putToSidebar(`x${SIDEBAR_CAPACITY}`), false);
+  const overflow = useGameStore.getState().scene.runtimeItems.find((it) => it.id === `x${SIDEBAR_CAPACITY}`);
+  assert.equal(overflow?.inSidebar, false);
+});
+
+test('草稿：saveDraft 寫入暫存欄旗標，loadDraft 還原到執行期物件', () => {
+  resetStore();
+  const actions = useGameStore.getState().actions;
+  actions.loadLevel(makeLevel());
+  actions.putToSidebar('item-1');
+
+  const draft = actions.saveDraft();
+  const entry = draft.items.find((d) => d.itemId === 'item-1');
+  assert.ok(entry);
+  assert.equal(entry.inSidebar, true);
+  assert.equal(entry.sidebarSlot, 0);
+
+  actions.loadDraft(draft);
+  const item = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'item-1');
+  assert.ok(item);
+  assert.equal(item.inSidebar, true);
+  assert.equal(item.sidebarSlot, 0);
+});
+
+test('Undo：撤回時還原暫存欄旗標與格位', () => {
+  resetStore();
+  const actions = useGameStore.getState().actions;
+  actions.loadLevel(makeLevel());
+  actions.pushHistory();
+  actions.putToSidebar('item-1');
+  assert.equal(actions.undo(), true);
+  const item = useGameStore.getState().scene.runtimeItems.find((it) => it.id === 'item-1');
+  assert.ok(item);
+  assert.equal(item.inSidebar, false);
+  assert.equal(item.sidebarSlot, undefined);
 });

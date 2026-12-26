@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Euler, Vec3 } from '../../types';
 
 /**
  * rAF 補間狀態機（GDD 6.5／13.5）。
@@ -29,6 +30,12 @@ export const MOTION = {
   lockedScale: 1.0,
   lockedDuration: 0.22,
   bounceDuration: 0.18,
+  /** bounce 軌道前段位置抖動振幅（公尺，GDD 6.5 短震動 ±0.03m，隨軌道遞減） */
+  bounceShake: 0.03,
+  /** bounce 錯誤紅邊閃現窗口（秒，GDD 6.5 約 200ms 內收束） */
+  bounceFlash: 0.2,
+  /** 狀態件面板補間時長（秒，GDD 6.5 區間 120–180ms，取 150ms） */
+  panelDuration: 0.15,
   /** reduceMotion 開啟時的壓縮縮放 */
   reducedHoverScale: 1.04,
   reducedDragScale: 1.04,
@@ -46,6 +53,8 @@ type TrackedMotion = {
   easing: Easing;
   duration: number;
   elapsed: number;
+  /** 是否正在 bounce 彈回軌道（抖動疊加用） */
+  bouncing: boolean;
 };
 
 /** ease-out：快速到位、緩慢收尾 */
@@ -89,6 +98,7 @@ export class MotionController {
       easing: 'easeOut',
       duration: MOTION.hoverDuration,
       elapsed: 0,
+      bouncing: false,
     });
   }
 
@@ -110,6 +120,33 @@ export class MotionController {
     entry.easing = opts.easing;
     entry.duration = opts.duration;
     entry.elapsed = 0;
+    entry.bouncing = false;
+  }
+
+  /**
+   * 彈回軌道（GDD 6.5 bounce-back）：起點為目前位置，補間回拖拽前座標；
+   * 180ms ease-in-out，前段疊加遞減位置抖動。與 locked 軌道各自獨立，
+   * 不更動縮放目標。reduceMotion 下由 update 直設最終值。
+   */
+  playBounce(id: string, restore: { position: Vec3; rotation: Euler }): void {
+    const entry = this.tracked.get(id);
+    if (!entry) return;
+    entry.from = cloneTarget(entry.current);
+    entry.target = {
+      position: { ...restore.position },
+      rotation: { ...restore.rotation },
+      scale: entry.target.scale,
+    };
+    entry.state = 'bounce';
+    entry.easing = 'easeInOut';
+    entry.duration = MOTION.bounceDuration;
+    entry.elapsed = 0;
+    entry.bouncing = true;
+  }
+
+  /** 該物件是否仍在彈回軌道上 */
+  isBouncing(id: string): boolean {
+    return this.tracked.get(id)?.bouncing ?? false;
   }
 
   /** 逐幀推進；reduceMotion 開啟時直接套用最終值，不做晃動與呼吸 */
@@ -118,10 +155,12 @@ export class MotionController {
       if (reduceMotion) {
         entry.current = cloneTarget(entry.target);
         entry.elapsed = entry.duration;
+        entry.bouncing = false;
         return;
       }
       if (entry.duration <= 0) {
         entry.current = cloneTarget(entry.target);
+        entry.bouncing = false;
         return;
       }
       entry.elapsed += dt;
@@ -135,6 +174,14 @@ export class MotionController {
       entry.current.rotation.pitch = THREE.MathUtils.lerp(from.rotation.pitch, to.rotation.pitch, k);
       entry.current.rotation.roll = THREE.MathUtils.lerp(from.rotation.roll, to.rotation.roll, k);
       entry.current.scale = THREE.MathUtils.lerp(from.scale, to.scale, k);
+
+      // bounce 軌道前段：±0.03m 位置抖動，振幅隨軌道進度遞減至 0
+      if (entry.bouncing) {
+        const amp = MOTION.bounceShake * (1 - t);
+        entry.current.position.x += amp * Math.sin(entry.elapsed * 55);
+        entry.current.position.z += amp * Math.cos(entry.elapsed * 47);
+        if (t >= 1) entry.bouncing = false;
+      }
     });
   }
 

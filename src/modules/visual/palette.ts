@@ -68,3 +68,25 @@ export function standardMaterial(color: string, opts: MaterialOpts = {}): THREE.
 /** 接觸陰影暗盤（fake AO）用色與預設透明度 */
 export const AO_DISC_COLOR = '#6B5B45';
 export const AO_DISC_OPACITY = 0.22;
+
+/**
+ * 不透明標準材質快取：同款家具／重複件共用同一材質實例，降低材質切換開銷
+ * （GDD 13.5 效能預算）。僅快取不透明、無貼圖材質；透明件（拾取代理、槽位）仍各自建立。
+ */
+const materialCache = new Map<string, THREE.MeshStandardMaterial>();
+
+export function cachedMaterial(color: string, opts: MaterialOpts = {}): THREE.MeshStandardMaterial {
+  const key = `${color}|${opts.roughness ?? 0.8}|${opts.metalness ?? 0}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}`;
+  let mat = materialCache.get(key);
+  if (!mat) {
+    mat = standardMaterial(color, opts);
+    materialCache.set(key, mat);
+  }
+  return mat;
+}
+
+/** 釋放快取材質（關卡切換時由渲染器統一調用，避免重複 dispose） */
+export function disposeCachedMaterials(): void {
+  materialCache.forEach((mat) => mat.dispose());
+  materialCache.clear();
+}

@@ -83,6 +83,8 @@ export type DraftItem = {
   sortKey?: number;
   locked: boolean;
   inSidebar: boolean;
+  /** 暫存欄格位索引；舊存檔可省略，hydrate 時視為不在欄中 */
+  sidebarSlot?: number;
 };
 
 export type DraftCounters = { misses: number; refViews: number; hints: number };

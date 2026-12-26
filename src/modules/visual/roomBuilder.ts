@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Item, Level, Slot } from '../../types';
-import { standardMaterial, STUDY_PALETTE } from './palette';
+import { cachedMaterial, STUDY_PALETTE } from './palette';
 
 /**
  * 房間與家具建造器（GDD 13.6.1／13.6.3）：程序化 low-poly 房間殼體，
@@ -30,9 +30,9 @@ function box(
   h: number,
   d: number,
   color: string,
-  opts: Parameters<typeof standardMaterial>[1] = {},
+  opts: Parameters<typeof cachedMaterial>[1] = {},
 ): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), standardMaterial(color, opts));
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cachedMaterial(color, opts));
   mesh.receiveShadow = true;
   return mesh;
 }

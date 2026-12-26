@@ -11,6 +11,8 @@ export type HistorySnapshot = {
   state: ItemState;
   locked: boolean;
   inSidebar: boolean;
+  /** 暫存欄格位索引；舊快照可省略 */
+  sidebarSlot?: number;
 };
 
 export class HistoryController {

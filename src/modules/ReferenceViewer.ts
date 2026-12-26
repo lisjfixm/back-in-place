@@ -11,10 +11,12 @@ export type ReferenceState = {
   viewCount: number;
   remaining: number | null;
   previewSecondsLeft: number | null;
+  /** 是否可同時提供 home／當前兩張快照對照（快照擷取由渲染層負責） */
+  compareSupported: boolean;
 };
 
 export class ReferenceViewer {
-  private state: ReferenceState = { open: false, viewCount: 0, remaining: null, previewSecondsLeft: null };
+  private state: Omit<ReferenceState, 'compareSupported'> = { open: false, viewCount: 0, remaining: null, previewSecondsLeft: null };
   private config: ReferenceConfig;
 
   constructor(config: ReferenceConfig) {
@@ -22,11 +24,16 @@ export class ReferenceViewer {
   }
 
   getState(): ReferenceState {
-    return { ...this.state };
+    return { ...this.state, compareSupported: this.canCompare() };
   }
 
   /** 能否喚回參考圖；none 模式永遠不可 */
   canOpen(): boolean {
+    return this.config.mode !== 'none';
+  }
+
+  /** 能否同時對照 home／當前快照；none 模式不支援，其餘模式由渲染層提供兩張快照 */
+  canCompare(): boolean {
     return this.config.mode !== 'none';
   }
 

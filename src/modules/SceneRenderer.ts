@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { Item, Level, Slot } from '../types';
+import type { Euler, Level, Slot, Vec3 } from '../types';
 import type { RuntimeItem } from '../state/runtime.types';
-import { STUDY_PALETTE, standardMaterial } from './visual/palette';
+import { STUDY_PALETTE, standardMaterial, disposeCachedMaterials } from './visual/palette';
 import { buildRoom, type Surface } from './visual/roomBuilder';
-import { buildItemMesh, type Anchor, type BuiltItem } from './visual/itemBuilder';
+import { buildItemMesh, type Anchor, type BuiltItem, type PanelKind } from './visual/itemBuilder';
 import { MotionController, MOTION, breathFactor, type Easing, type MotionState } from './visual/tween';
+import { ParticleLayer } from './visual/particles';
 
 /**
  * 場景渲染器（GDD 13.4 SceneRenderer）：房間／家具／槽位／物件層，
@@ -34,8 +35,21 @@ type SlotEntry = {
   slotType?: Slot['slotType'];
 };
 
+/** 狀態件面板補間：離散開合對應軌跡起訖，ease-out 150ms */
+type PanelAnim = {
+  kind: PanelKind;
+  from: number;
+  to: number;
+  elapsed: number;
+  duration: number;
+};
+
 const SLOT_NORMAL_COLOR = '#cdbf9f';
 const SLOT_HINT_COLOR = STUDY_PALETTE.success;
+/** 抽屜滑出距離（公尺） */
+const PANEL_DRAWER_OPEN = 0.1;
+/** 盒蓋翻轉開角（弧度，繞鉸鏈 x 軸） */
+const PANEL_LID_OPEN = -1.15;
 
 export class SceneRenderer {
   private renderer: THREE.WebGLRenderer | null = null;
@@ -51,10 +65,18 @@ export class SceneRenderer {
   private flags: SyncFlags = { hoverId: null, dragId: null, selectedId: null, hintTargetId: null, hintReveal: null };
   private reduceMotion = false;
   private hintTime = 0;
+  private particles: ParticleLayer;
+  private panels = new Map<string, PanelAnim>();
+  private snapSlotId: string | null = null;
+  private snapItemId: string | null = null;
+  private bounceFlash = new Map<string, number>();
+  /** 暫存欄中的物件：舞台隱藏且不參與拾取 */
+  private hiddenIds = new Set<string>();
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 30);
+    this.particles = new ParticleLayer(this.scene);
   }
 
   /** 初始化渲染器；失敗回傳 false（環境無 WebGL） */
@@ -154,7 +176,7 @@ export class SceneRenderer {
       });
       const entry: ItemEntry = { built, anchor: built.anchor, meshId: built.meshId };
       this.items.set(item.id, entry);
-      this.applyStatefulPanel(entry, item.scrambled.state);
+      this.applyStatefulPanel(entry, item.scrambled.state, item.id);
     }
   }
 
@@ -162,9 +184,22 @@ export class SceneRenderer {
   syncRuntime(runtimeItems: RuntimeItem[], flags: SyncFlags, reduceMotion: boolean): void {
     this.flags = flags;
     this.reduceMotion = reduceMotion;
+    this.hiddenIds.clear();
     for (const rt of runtimeItems) {
       const entry = this.items.get(rt.id);
       if (!entry) continue;
+
+      // 暫存欄物件移出舞台：隱藏群組並排除拾取代理
+      if (rt.inSidebar) {
+        entry.built.group.visible = false;
+        this.hiddenIds.add(rt.id);
+        continue;
+      }
+      entry.built.group.visible = true;
+
+      // bounce 彈回軌道進行中：不讓一般狀態 push 打斷彈回
+      if (this.motion.isBouncing(rt.id)) continue;
+
       const state = rt.state;
 
       let stateName: MotionState = 'idle';
@@ -202,27 +237,91 @@ export class SceneRenderer {
         { state: stateName, easing, duration },
       );
 
-      this.applyStatefulPanel(entry, state.state);
+      this.applyStatefulPanel(entry, state.state, rt.id);
     }
   }
 
-  /** 狀態化面板：抽屜外滑／盒蓋開啟，依離散 state 滑動 */
-  private applyStatefulPanel(entry: ItemEntry, state: string | undefined): void {
-    const panel = entry.built.stateful?.panel;
-    if (!panel) return;
+  /** 狀態化面板：抽屜 z 滑出／盒蓋鉸鏈翻轉／窗簾 x 位移，依離散 state 走補間 */
+  private applyStatefulPanel(entry: ItemEntry, state: string | undefined, itemId: string): void {
+    const sf = entry.built.stateful;
+    if (!sf) return;
     const open = state === 'open' || state === 'leveled';
-    const offset = open ? 0.1 : 0;
-    if (entry.meshId === 'box-lid') {
-      panel.position.y = panel.userData.baseY + (open ? 0.05 : 0);
-    } else {
-      panel.position.z = panel.userData.baseZ + offset;
+    const target = this.panelTarget(sf, open);
+    const existing = this.panels.get(itemId);
+    if (!existing) {
+      // 首次套用：直設端點，不補間
+      this.applyPanelValue(entry, sf.kind, target);
+      this.panels.set(itemId, { kind: sf.kind, from: target, to: target, elapsed: 0, duration: MOTION.panelDuration });
+      return;
+    }
+    const current = this.currentPanelValue(entry, sf);
+    const duration = this.reduceMotion ? 0 : MOTION.panelDuration;
+    this.panels.set(itemId, { kind: sf.kind, from: current, to: target, elapsed: 0, duration });
+  }
+
+  /** 各種面板開合目標值（抽屜 z 偏移／盒蓋鉸鏈角／窗簾 x 偏移） */
+  private panelTarget(sf: NonNullable<BuiltItem['stateful']>, open: boolean): number {
+    switch (sf.kind) {
+      case 'drawer':
+        return open ? PANEL_DRAWER_OPEN : 0;
+      case 'lid':
+        return open ? PANEL_LID_OPEN : 0;
+      case 'curtain':
+        return open ? Number(sf.panel.userData.openX ?? 0) : 0;
     }
   }
 
-  /** 逐幀更新：推進補間、提示呼吸、槽位輪廓脈衝 */
+  private currentPanelValue(entry: ItemEntry, sf: NonNullable<BuiltItem['stateful']>): number {
+    switch (sf.kind) {
+      case 'drawer':
+        return sf.panel.position.z - Number(sf.panel.userData.baseZ ?? 0);
+      case 'curtain':
+        return sf.panel.position.x - Number(sf.panel.userData.baseX ?? 0);
+      case 'lid':
+        return sf.hinge ? sf.hinge.rotation.x : 0;
+    }
+  }
+
+  private applyPanelValue(entry: ItemEntry, kind: PanelKind, value: number): void {
+    const sf = entry.built.stateful;
+    if (!sf) return;
+    if (kind === 'drawer') {
+      sf.panel.position.z = Number(sf.panel.userData.baseZ ?? 0) + value;
+    } else if (kind === 'curtain') {
+      sf.panel.position.x = Number(sf.panel.userData.baseX ?? 0) + value;
+    } else if (kind === 'lid' && sf.hinge) {
+      sf.hinge.rotation.x = value;
+    }
+  }
+
+  /** 逐幀推進狀態件面板補間（ease-out） */
+  private updatePanels(dt: number): void {
+    this.panels.forEach((anim, id) => {
+      const entry = this.items.get(id);
+      if (!entry) return;
+      anim.elapsed += dt;
+      const t = Math.min(1, anim.duration <= 0 ? 1 : anim.elapsed / anim.duration);
+      const k = 1 - Math.pow(1 - t, 3);
+      this.applyPanelValue(entry, anim.kind, anim.from + (anim.to - anim.from) * k);
+    });
+  }
+
+  /** 彈回錯誤紅邊倒數（約 200ms 收束） */
+  private updateBounceFlash(dt: number): void {
+    this.bounceFlash.forEach((left, id) => {
+      const next = left - dt;
+      if (next <= 0) this.bounceFlash.delete(id);
+      else this.bounceFlash.set(id, next);
+    });
+  }
+
+  /** 逐幀更新：推進補間、面板補間、粒子、提示呼吸、槽位輪廓脈衝 */
   update(dt: number): void {
     this.hintTime += dt;
     this.motion.update(dt, this.reduceMotion);
+    this.updatePanels(dt);
+    this.particles.update(dt);
+    this.updateBounceFlash(dt);
 
     this.items.forEach((entry, id) => {
       const m = this.motion.get(id);
@@ -242,24 +341,43 @@ export class SceneRenderer {
     const breath = breathFactor(this.hintTime, this.reduceMotion);
 
     this.items.forEach((entry, id) => {
-      const active = glow && id === hintId;
+      const isSnap = id === this.snapItemId;
+      const flashing = (this.bounceFlash.get(id) ?? 0) > 0;
+      const isGlow = glow && id === hintId;
       entry.built.group.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
+        if (obj.userData.itemId) return; // 拾取代理不著色
         const mat = obj.material as THREE.MeshStandardMaterial;
         if (!mat || !mat.emissive) return;
-        if (active) {
+        if (flashing) {
+          mat.emissive.set(STUDY_PALETTE.error);
+          mat.emissiveIntensity = 0.35;
+        } else if (isSnap) {
+          mat.emissive.set(STUDY_PALETTE.success);
+          mat.emissiveIntensity = 0.25 + breath * 0.2;
+        } else if (isGlow) {
           mat.emissive.set(STUDY_PALETTE.success);
           mat.emissiveIntensity = 0.15 + breath * 0.35;
         } else {
           mat.emissiveIntensity = 0;
+        }
+        // 預覽熱區內物件略微透明；離開還原
+        const targetOpacity = isSnap ? 0.85 : 1;
+        if (mat.transparent || targetOpacity < 1) {
+          mat.transparent = true;
+          mat.opacity = targetOpacity;
         }
       });
     });
 
     this.slots.forEach((entry, slotId) => {
       const mat = entry.mesh.material as THREE.MeshStandardMaterial;
-      const active = this.flags.hintReveal === 'outline' && slotId === this.flags.hintTargetId;
-      if (active) {
+      const isSnap = slotId === this.snapSlotId;
+      const activeHint = this.flags.hintReveal === 'outline' && slotId === this.flags.hintTargetId;
+      if (isSnap) {
+        mat.color.set(STUDY_PALETTE.success);
+        mat.opacity = 0.6 + breath * 0.3;
+      } else if (activeHint) {
         mat.color.set(SLOT_HINT_COLOR);
         mat.opacity = 0.5 + breath * 0.35;
       } else {
@@ -274,7 +392,9 @@ export class SceneRenderer {
   }
 
   get pickTargets(): THREE.Object3D[] {
-    return [...this.items.values()].map((e) => e.built.hitProxy);
+    return [...this.items.entries()]
+      .filter(([id]) => !this.hiddenIds.has(id))
+      .map(([, e]) => e.built.hitProxy);
   }
 
   /** 房間家具表面清單（接地校對用） */
@@ -298,6 +418,36 @@ export class SceneRenderer {
     entry.built.group.scale.setScalar(scale);
     const m = this.motion.get(itemId);
     if (m) m.target.scale = scale;
+  }
+
+  /**
+   * 吸附預覽（GDD 6.5 snap-preview）：候選槽輪廓轉成功色並提高亮度脈動；
+   * itemId 為拖拽中進入熱區的物件（可選），描邊轉成功色並略微透明。
+   * 候選槽由上層傳入，本層不做距離判定。
+   */
+  setSnapPreview(slotId: string | null, itemId?: string | null): void {
+    this.snapSlotId = slotId;
+    this.snapItemId = itemId ?? null;
+  }
+
+  /** 彈回軌道：補間回拖拽前座標，疊約 200ms 錯誤紅邊閃現；與 locked 軌道分軌 */
+  playBounce(itemId: string, restore: { position: Vec3; rotation: Euler }): void {
+    this.motion.playBounce(itemId, restore);
+    this.bounceFlash.set(itemId, MOTION.bounceFlash);
+  }
+
+  /** 過關慶祝：生成暖色光點粒子；enabled=false 時不生成（settings 旗標由上層傳入） */
+  celebrate(origins: Array<{ x: number; y: number; z: number }>, enabled: boolean): void {
+    this.particles.spawn(origins, { enabled });
+  }
+
+  /** 效能觀測：draw call 與三角形數；headless 未 init 時回 0 */
+  performanceStats(): { drawCalls: number; triangles: number } {
+    if (!this.renderer) return { drawCalls: 0, triangles: 0 };
+    return {
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+    };
   }
 
   resize(width: number, height: number): void {
@@ -377,6 +527,12 @@ export class SceneRenderer {
   }
 
   dispose(): void {
+    this.particles.dispose();
+    this.panels.clear();
+    this.snapSlotId = null;
+    this.snapItemId = null;
+    this.bounceFlash.clear();
+    this.hiddenIds.clear();
     this.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.geometry?.dispose();
@@ -389,6 +545,7 @@ export class SceneRenderer {
     this.slots.clear();
     this.roomSurfaces = [];
     this.motion.clear();
+    disposeCachedMaterials();
     if (this.renderer) {
       this.renderer.dispose();
       this.renderer = null;

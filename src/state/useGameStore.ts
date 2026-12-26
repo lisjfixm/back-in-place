@@ -16,6 +16,7 @@ import {
 import type { GamePhase, RuntimeItem } from './runtime.types';
 import { HistoryController } from '../modules/HistoryController';
 import { SaveStore } from '../modules/SaveStore';
+import { InventoryController } from '../modules/InventoryController';
 import { evaluateStars } from '../modules/StarEvaluator';
 import { levelsOfPack } from '../data/registry';
 import { nextLevelOf } from '../utils/access';
@@ -23,6 +24,8 @@ import type { ResultRecord, Screen } from './ui.types';
 import type { SaveData } from './save.types';
 
 const history = new HistoryController();
+/** 暫存欄格位分配的資料層來源；格位權威以 RuntimeItem.sidebarSlot 為準 */
+const inventory = new InventoryController();
 
 /**
  * 全域狀態（zustand，對齊 GDD 13.10）。
@@ -99,6 +102,7 @@ type StoreActions = {
   touchIdle: () => void;
 
   // 暫存欄
+  putToSidebar: (itemId: string) => boolean;
   takeFromSidebar: (itemId: string) => void;
 
   // 草稿
@@ -207,6 +211,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     loadLevel: (level) => {
       history.clear();
+      inventory.clear();
       set({
         scene: {
           levelId: level.id,
@@ -234,6 +239,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const { scene } = get();
       if (!scene.levelRef) return;
       history.clear();
+      inventory.clear();
       set({
         scene: {
           levelId: scene.levelRef.id,
@@ -291,6 +297,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         state: { ...it.state },
         locked: it.locked,
         inSidebar: it.inSidebar,
+        sidebarSlot: it.sidebarSlot,
       }));
       history.push(snapshot);
     },
@@ -303,7 +310,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
           ...s.scene,
           runtimeItems: s.scene.runtimeItems.map((it) => {
             const snap = last.find((x) => x.itemId === it.id);
-            return snap ? { ...it, state: { ...snap.state }, locked: snap.locked, inSidebar: snap.inSidebar } : it;
+            if (!snap) return it;
+            const restored = {
+              ...it,
+              state: { ...snap.state },
+              locked: snap.locked,
+              inSidebar: snap.inSidebar,
+              sidebarSlot: snap.sidebarSlot,
+            };
+            // 撤回時同步暫存欄控制器格位
+            if (snap.inSidebar) {
+              const slot = inventory.toSidebar(it.id);
+              if (slot >= 0) restored.sidebarSlot = slot;
+            } else {
+              inventory.fromSidebar(it.id);
+            }
+            return restored;
           }),
         },
       }));
@@ -353,7 +375,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           ...s.scene,
           runtimeItems: s.scene.runtimeItems.map((it) =>
             it.id === id
-              ? { ...it, locked: true, inSidebar: false, state: { ...it.state, slotId: slotId ?? undefined } }
+              ? { ...it, locked: true, inSidebar: false, sidebarSlot: undefined, state: { ...it.state, slotId: slotId ?? undefined } }
               : it,
           ),
         },
@@ -387,7 +409,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     touchIdle: () => set((s) => ({ scene: { ...s.scene, idleSince: Date.now() } })),
 
-    takeFromSidebar: (itemId) =>
+    putToSidebar: (itemId) => {
+      const s = get();
+      const target = s.scene.runtimeItems.find((it) => it.id === itemId);
+      // 找不到物件、歸位件或干擾物不進暫存欄；已在欄中視為成功且不重複分配
+      if (!target || target.locked || target.distractor) return false;
+      if (target.inSidebar) return true;
+      const slot = inventory.toSidebar(itemId);
+      if (slot < 0) return false; // 滿格：狀態不變更
+      set((prev) => ({
+        scene: {
+          ...prev.scene,
+          runtimeItems: prev.scene.runtimeItems.map((it) =>
+            it.id === itemId ? { ...it, inSidebar: true, sidebarSlot: slot } : it,
+          ),
+        },
+      }));
+      return true;
+    },
+
+    takeFromSidebar: (itemId) => {
+      inventory.fromSidebar(itemId);
       set((s) => {
         const def = s.scene.levelRef?.items.find((it) => it.id === itemId);
         return {
@@ -398,13 +440,47 @@ export const useGameStore = create<GameStore>((set, get) => ({
               const restore = def
                 ? { ...def.scrambled, position: { ...def.scrambled.position }, rotation: { ...def.scrambled.rotation } }
                 : it.state;
-              return { ...it, inSidebar: false, state: restore };
+              return { ...it, inSidebar: false, sidebarSlot: undefined, state: restore };
             }),
           },
         };
-      }),
+      });
+    },
 
-    loadDraft: (draft) => set({ draft }),
+    loadDraft: (draft) => {
+      inventory.clear();
+      const s = get();
+      const matchLevel = s.scene.levelRef !== null && draft.levelId === s.scene.levelRef.id;
+      if (!matchLevel) {
+        set({ draft });
+        return;
+      }
+      // 還原草稿中的位置/姿態/上鎖與暫存欄旗標；舊草稿缺 sidebarSlot 視為不在欄中
+      const runtimeItems = s.scene.runtimeItems.map((it) => {
+        const d = draft.items.find((x) => x.itemId === it.id);
+        if (!d) return it;
+        let sidebarSlot = d.sidebarSlot;
+        if (d.inSidebar) {
+          const slot = inventory.toSidebar(d.itemId);
+          if (slot >= 0) sidebarSlot = slot;
+        }
+        return {
+          ...it,
+          locked: d.locked,
+          inSidebar: d.inSidebar,
+          sidebarSlot,
+          state: {
+            position: { ...d.position },
+            rotation: { ...d.rotation },
+            flip: d.flip,
+            state: d.state ?? undefined,
+            slotId: d.slotId ?? undefined,
+            layer: d.sortKey,
+          },
+        };
+      });
+      set({ draft, scene: { ...s.scene, runtimeItems } });
+    },
 
     saveDraft: () => {
       const { scene, draft } = get();
@@ -421,6 +497,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           sortKey: it.state.layer,
           locked: it.locked,
           inSidebar: it.inSidebar,
+          sidebarSlot: it.sidebarSlot,
         })),
         counters: { misses: scene.misses, refViews: scene.refViews, hints: scene.hints },
         elapsedSec: Math.round(scene.elapsedSec),
