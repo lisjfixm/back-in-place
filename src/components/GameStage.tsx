@@ -48,6 +48,11 @@ export default function GameStage() {
   const runtimeItems = useGameStore((s) => s.scene.runtimeItems);
   const level = useGameStore((s) => s.scene.levelRef);
   const settings = useGameStore((s) => s.settings);
+  const hoverId = useGameStore((s) => s.scene.hoverId);
+  const dragId = useGameStore((s) => s.scene.dragId);
+  const selectedId = useGameStore((s) => s.scene.selectedId);
+  const hintTargetId = useGameStore((s) => s.scene.hintTargetId);
+  const hintReveal = useGameStore((s) => s.scene.hintReveal);
   const canUndo = useGameStore((s) => s.actions.canUndo);
   const result = useGameStore((s) => s.ui.result);
 
@@ -125,11 +130,28 @@ export default function GameStage() {
     };
 
     const onPointerMove = (event: PointerEvent) => {
-      if (drag.currentPhase === 'idle') return;
+      // 閒置時做 hover 拾取（僅可互動、未上鎖件）；拖拽中維持平面跟隨
+      if (drag.currentPhase === 'idle') {
+        const sample = input.sample(event);
+        const hit = input.pick(renderer.pickTargets, sample);
+        let nextHover: string | null = null;
+        if (hit) {
+          const id = hit.object.userData.itemId as string | undefined;
+          const rt = id ? useGameStore.getState().scene.runtimeItems.find((r) => r.id === id) : undefined;
+          const def = id ? levelRef.current?.items.find((it) => it.id === id) : undefined;
+          if (id && def?.interactable && rt && !rt.locked && !rt.inSidebar) nextHover = id;
+        }
+        actions.setHover(nextHover);
+        return;
+      }
       const sample = input.sample(event);
       if (!input.intersectDragPlane(sample, world)) return;
       const pending = drag.pendingItemId;
       if (pending) drag.move(pending, { x: world.x, y: world.y, z: world.z }, sample.clientX, sample.clientY);
+    };
+
+    const onPointerLeave = () => {
+      actions.setHover(null);
     };
 
     const onPointerUp = () => {
@@ -178,6 +200,7 @@ export default function GameStage() {
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('pointerleave', onPointerLeave);
     window.addEventListener('keydown', onKeyDown);
 
     let raf = 0;
@@ -205,6 +228,7 @@ export default function GameStage() {
           }
         }
       }
+      renderer.update(delta);
       renderer.render();
       raf = requestAnimationFrame(loop);
     };
@@ -218,6 +242,7 @@ export default function GameStage() {
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
       drag.cancel();
       renderer.dispose();
       rendererRef.current = null;
@@ -225,20 +250,16 @@ export default function GameStage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [level]);
 
-  // 場景物件同步：執行期狀態變更時更新 mesh 位置與縮放回饋
+  // 場景物件同步：執行期狀態與互動旗標交由渲染器補間器（GDD 6.5）
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer || !renderer.isReady) return;
-    const { hoverId, dragId, selectedId } = useGameStore.getState().scene;
-    for (const item of runtimeItems) {
-      const mesh = renderer.getItemMesh(item.id);
-      if (!mesh) continue;
-      mesh.position.set(item.state.position.x, item.state.position.y, item.state.position.z);
-      mesh.rotation.set(item.state.rotation.pitch, item.state.rotation.yaw, item.state.rotation.roll);
-      const scale = item.id === dragId ? 1.1 : item.id === hoverId || item.id === selectedId ? 1.06 : 1;
-      renderer.setMeshScale(item.id, scale);
-    }
-  }, [runtimeItems]);
+    renderer.syncRuntime(
+      runtimeItems,
+      { hoverId, dragId, selectedId, hintTargetId, hintReveal },
+      settings.reduceMotion,
+    );
+  }, [runtimeItems, hoverId, dragId, selectedId, hintTargetId, hintReveal, settings.reduceMotion]);
 
   // 參考圖開啟時擷取 home 狀態快照作為覆層
   useEffect(() => {

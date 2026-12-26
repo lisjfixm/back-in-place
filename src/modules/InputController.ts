@@ -37,11 +37,14 @@ export class InputController {
     };
   }
 
-  /** 射線拾取；回傳第一個命中的 mesh 與命中點 */
+  /** 射線拾取；遞迴走訪子節點，向上追溯掛在群組上的 userData.itemId */
   pick(objects: THREE.Object3D[], sample: PointerSample): { object: THREE.Object3D; point: THREE.Vector3 } | null {
     this.raycaster.setFromCamera(sample.ndc, this.camera);
-    const hits = this.raycaster.intersectObjects(objects, false);
+    const hits = this.raycaster.intersectObjects(objects, true);
     if (hits.length === 0) return null;
+    let obj: THREE.Object3D | null = hits[0].object;
+    while (obj && obj.userData.itemId === undefined) obj = obj.parent;
+    if (obj) return { object: obj, point: hits[0].point };
     return { object: hits[0].object, point: hits[0].point };
   }
 
