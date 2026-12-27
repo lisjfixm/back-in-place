@@ -7,7 +7,10 @@ import {
   CATEGORY_COLOR,
   STUDY_PALETTE,
   AO_DISC_COLOR,
-  AO_DISC_OPACITY,
+  aoDiscOpacity,
+  aoDiscRadius,
+  gradeFor,
+  addOutlineLines,
   type MaterialOpts,
 } from './palette';
 import { MOTION } from './tween';
@@ -101,8 +104,11 @@ function accentFor(item: Item): string {
 function makeCtx(item: Item, fp: Box3, meshId: string): BuildCtx {
   const tier = item.size?.tier ?? 'M';
   const baseKey = `${meshId}|${tier}|${fp.w.toFixed(4)}x${fp.d.toFixed(4)}x${fp.h.toFixed(4)}`;
+  // 材質等級預設（粗糙度／金屬度）由 category／meshId／subcategory 推斷；
+  // 呼叫端明確帶入的 roughness／metalness 優先覆寫等級預設
+  const grade = gradeFor(item.category, meshId, item.subcategory);
   // 不透明基礎材質走共享快取；透明件由 sharedBaseMaterial 退回逐件建立
-  const mat = (color: string, opts?: MaterialOpts) => sharedBaseMaterial(color, opts);
+  const mat = (color: string, opts?: MaterialOpts) => sharedBaseMaterial(color, { ...grade, ...opts });
   return {
     anim: item.anim,
     box: (part, w, h, d, color, opts = {}) => {
@@ -115,9 +121,10 @@ function makeCtx(item: Item, fp: Box3, meshId: string): BuildCtx {
       return mesh;
     },
     cyl: (part, rt, rb, h, seg, color, opts = {}) => {
+      // 圓柱分段適度提高：最小 16 段，避免弧面稜角過粗
       const geo = cachedGeometry(
         `${baseKey}|${part}|cyl|${rt.toFixed(4)}x${rb.toFixed(4)}x${h.toFixed(4)}x${seg}`,
-        () => new THREE.CylinderGeometry(rt, rb, h, seg),
+        () => new THREE.CylinderGeometry(rt, rb, h, Math.max(16, seg)),
       );
       const mesh = new THREE.Mesh(geo, mat(color, opts));
       mesh.castShadow = true;
@@ -126,7 +133,7 @@ function makeCtx(item: Item, fp: Box3, meshId: string): BuildCtx {
     sphere: (part, r, color, opts = {}) => {
       const geo = cachedGeometry(
         `${baseKey}|${part}|sphere|${r.toFixed(4)}`,
-        () => new THREE.SphereGeometry(r, 14, 12),
+        () => new THREE.SphereGeometry(r, 18, 14),
       );
       const mesh = new THREE.Mesh(geo, mat(color, opts));
       mesh.castShadow = true;
@@ -307,6 +314,9 @@ export function buildItemMesh(item: Item): BuiltItem {
       break;
   }
 
+  // 主體稜角描邊：方塊／盒體保留轉稈，圓柱球僅明顯稈；透明件與拾取代理自動跳過
+  addOutlineLines(body);
+
   // 中心錨點：把 base 空間的幾何下移半高，使原點落在幾何中心
   const group = new THREE.Group();
   body.position.y = anchor === 'center' ? -fp.h / 2 : 0;
@@ -323,14 +333,14 @@ export function buildItemMesh(item: Item): BuiltItem {
 
   // 站立件底部接觸陰影暗盤（fake AO）；幾何隨尺寸複用，材質透明維持逐件獨立
   if (anchor === 'base' && !FLAT_MESHES.has(meshId)) {
-    const radius = Math.max(fp.w, fp.d) * 0.58;
+    const radius = aoDiscRadius(tier, fp.w, fp.d);
     const aoGeo = cachedGeometry(
       `ao|${meshId}|${tier}|${fp.w.toFixed(4)}x${fp.d.toFixed(4)}|circle|${radius.toFixed(4)}`,
       () => new THREE.CircleGeometry(radius, 20),
     );
     const ao = new THREE.Mesh(
       aoGeo,
-      standardMaterial(AO_DISC_COLOR, { opacity: AO_DISC_OPACITY, roughness: 1 }),
+      standardMaterial(AO_DISC_COLOR, { opacity: aoDiscOpacity(tier), roughness: 1 }),
     );
     ao.rotation.x = -Math.PI / 2;
     ao.position.y = 0.001;
@@ -358,6 +368,10 @@ function buildBook(fp: { w: number; d: number; h: number }, color: string, item:
   const body = ctx.box('body', fp.w, fp.h, fp.d, color);
   body.position.y = fp.h / 2;
   g.add(body);
+  // 書脊側板（深色細條）
+  const spine = ctx.box('spine', 0.012, fp.h, fp.d, STUDY_PALETTE.ink, { roughness: 0.8 });
+  spine.position.set(-fp.w / 2 + 0.006, fp.h / 2, 0);
+  g.add(spine);
   // 書頁前緣（fore-edge）
   const pages = ctx.box('pages', 0.006, fp.h * 0.96, fp.d * 0.94, STUDY_PALETTE.paper);
   pages.position.set(fp.w / 2 - 0.003, fp.h / 2, 0);
@@ -373,8 +387,12 @@ function buildFrame(fp: { w: number; d: number; h: number }, color: string, ctx:
   const g = new THREE.Group();
   const frame = ctx.box('frame', fp.w, fp.h, fp.d, color);
   g.add(frame);
+  // 內襯色墊（accent 薄層）＋紙面
+  const mat = ctx.box('mat', fp.w * 0.84, fp.h * 0.84, 0.004, STUDY_PALETTE.accent, { roughness: 0.9 });
+  mat.position.z = fp.d / 2 + 0.002;
+  g.add(mat);
   const inner = ctx.box('inner', fp.w * 0.74, fp.h * 0.74, 0.006, STUDY_PALETTE.paper, { roughness: 0.9 });
-  inner.position.z = fp.d / 2 + 0.003;
+  inner.position.z = fp.d / 2 + 0.005;
   g.add(inner);
   return g;
 }
@@ -387,6 +405,10 @@ function buildPen(fp: { w: number; d: number; h: number }, color: string, item: 
   const body = ctx.cyl('body', r, r, bodyH, 10, isPencil ? '#C89B4A' : color, { roughness: 0.6 });
   body.position.y = bodyH / 2 + (isPencil ? 0.03 : 0);
   g.add(body);
+  // 筆夾（ink 細條）
+  const clip = ctx.box('clip', 0.004, bodyH * 0.45, 0.008, STUDY_PALETTE.ink, { roughness: 0.6, metalness: 0.2 });
+  clip.position.set(r + 0.002, bodyH * 0.68, 0);
+  g.add(clip);
   if (isPencil) {
     const tip = ctx.cone('tip', r, 0.03, 10, '#8A6A44', { roughness: 0.8 });
     tip.rotation.x = Math.PI;
@@ -413,6 +435,11 @@ function buildScissors(fp: { w: number; d: number; h: number }, color: string, c
   const ringR = ctx.torus('ring', 0.02, 0.006, 8, 16, STUDY_PALETTE.ink, { roughness: 0.6, metalness: 0.2 });
   ringR.position.set(0.025, 0.025, 0);
   g.add(ringR);
+  // 鉸鏈鉚釘
+  const pivot = ctx.cyl('pivot', 0.008, 0.008, 0.006, 12, STUDY_PALETTE.ink, { roughness: 0.5, metalness: 0.3 });
+  pivot.rotation.x = Math.PI / 2;
+  pivot.position.set(0, fp.h * 0.62, 0.006);
+  g.add(pivot);
   return g;
 }
 
@@ -424,6 +451,10 @@ function buildEraser(fp: { w: number; d: number; h: number }, color: string, ctx
   const sleeve = ctx.box('sleeve', fp.w * 0.9, 0.012, fp.d * 0.9, STUDY_PALETTE.paper);
   sleeve.position.y = 0.024;
   g.add(sleeve);
+  // 側邊 accent 色帶
+  const band = ctx.box('band', fp.w * 0.9, 0.008, fp.d * 0.92, STUDY_PALETTE.accent, { roughness: 0.85 });
+  band.position.set(0, 0.01, 0);
+  g.add(band);
   return g;
 }
 
@@ -432,6 +463,10 @@ function buildLetter(fp: { w: number; d: number; h: number }, color: string, ctx
   const sheet = ctx.box('sheet', fp.w, 0.008, fp.d, color, { roughness: 0.95 });
   sheet.position.y = 0.004;
   g.add(sheet);
+  // 折邊細條
+  const fold = ctx.box('fold', fp.w, 0.004, 0.012, STUDY_PALETTE.paper, { roughness: 0.95 });
+  fold.position.set(0, 0.009, fp.d / 2 - 0.006);
+  g.add(fold);
   return g;
 }
 
@@ -444,6 +479,10 @@ function buildPaperStack(fp: { w: number; d: number; h: number }, color: string,
     sheet.position.set((i - 1) * 0.004, layerH * i + layerH / 2, (1 - i) * 0.004);
     g.add(sheet);
   }
+  // 頂層標籤條
+  const label = ctx.box('label', fp.w * 0.5, 0.004, fp.d * 0.3, STUDY_PALETTE.paper, { roughness: 0.95 });
+  label.position.set(0, fp.h - layerH / 2 + 0.002, 0);
+  g.add(label);
   return g;
 }
 
@@ -461,6 +500,13 @@ function buildLamp(fp: { w: number; d: number; h: number }, color: string, ctx: 
   const shade = ctx.cyl('shade', 0.05, 0.075, shadeH, 16, color, { roughness: 0.85 });
   shade.position.y = 0.02 + poleH + shadeH / 2;
   g.add(shade);
+  // 燈罩內側略深色 + 燈泡
+  const shadeIn = ctx.cyl('shade-in', 0.044, 0.068, shadeH * 0.7, 16, STUDY_PALETTE.softShadow, { roughness: 0.9 });
+  shadeIn.position.y = 0.02 + poleH + shadeH / 2 - 0.004;
+  g.add(shadeIn);
+  const bulb = ctx.sphere('bulb', 0.016, STUDY_PALETTE.paper, { roughness: 0.5 });
+  bulb.position.y = 0.02 + poleH + shadeH * 0.25;
+  g.add(bulb);
   return g;
 }
 
@@ -471,14 +517,19 @@ function buildPlant(fp: { w: number; d: number; h: number }, color: string, ctx:
   const pot = ctx.cyl('pot', 0.085, 0.06, potH, 14, color, { roughness: 0.9 });
   pot.position.y = potH / 2;
   g.add(pot);
+  // 盆沿圈
+  const rim = ctx.cyl('rim', 0.09, 0.085, 0.02, 14, STUDY_PALETTE.lightWood, { roughness: 0.9 });
+  rim.position.y = potH - 0.005;
+  g.add(rim);
   const foliageY = potH + 0.05;
-  const leaves: Array<[number, number, number, number]> = [
-    [0, foliageY, 0, 1],
-    [0.05, foliageY - 0.03, 0.02, 0.7],
-    [-0.05, foliageY - 0.02, -0.01, 0.75],
+  const leaves: Array<[number, number, number, number, string]> = [
+    [0, foliageY, 0, 1, '#5E7A4E'],
+    [0.05, foliageY - 0.03, 0.02, 0.7, '#5E7A4E'],
+    [-0.05, foliageY - 0.02, -0.01, 0.75, '#7A9A5E'],
+    [0.02, foliageY + 0.02, -0.04, 0.6, '#7A9A5E'],
   ];
-  leaves.forEach(([x, y, z, s]) => {
-    const leaf = ctx.sphere('leaf', 0.07, '#5E7A4E', { roughness: 0.9 });
+  leaves.forEach(([x, y, z, s, leafColor]) => {
+    const leaf = ctx.sphere('leaf', 0.07, leafColor, { roughness: 0.9 });
     leaf.position.set(x, y, z);
     leaf.scale.setScalar(s);
     g.add(leaf);
@@ -492,6 +543,10 @@ function buildClock(fp: { w: number; d: number; h: number }, color: string, ctx:
   const disc = ctx.cyl('disc', r, r, 0.04, 20, color, { roughness: 0.8 });
   disc.rotation.x = Math.PI / 2;
   g.add(disc);
+  // 外圈環
+  const rim = ctx.torus('rim', r * 0.96, 0.008, 8, 20, STUDY_PALETTE.ink, { roughness: 0.7 });
+  rim.position.z = 0.02;
+  g.add(rim);
   const face = ctx.circle('face', r * 0.86, 20, STUDY_PALETTE.paper, { roughness: 0.9 });
   face.position.z = 0.022;
   g.add(face);
@@ -512,6 +567,13 @@ function buildPlane(fp: { w: number; d: number }, color: string, y: number, ctx:
   plane.rotation.x = -Math.PI / 2;
   plane.position.y = y;
   g.add(plane);
+  // 四周縫邊細條
+  const hemF = ctx.box('hem-f', fp.w, 0.004, 0.015, STUDY_PALETTE.softShadow, { roughness: 0.95 });
+  hemF.position.set(0, y + 0.002, fp.d / 2 - 0.007);
+  g.add(hemF);
+  const hemB = ctx.box('hem-b', fp.w, 0.004, 0.015, STUDY_PALETTE.softShadow, { roughness: 0.95 });
+  hemB.position.set(0, y + 0.002, -fp.d / 2 + 0.007);
+  g.add(hemB);
   return g;
 }
 
@@ -521,6 +583,10 @@ function buildMug(fp: { w: number; d: number; h: number }, color: string, ctx: B
   const body = ctx.cyl('body', r, r * 0.92, fp.h, 16, color, { roughness: 0.7 });
   body.position.y = fp.h / 2;
   g.add(body);
+  // 杯內暗色面（杯口內底）
+  const inner = ctx.cyl('inner', r * 0.88, r * 0.82, 0.008, 16, STUDY_PALETTE.softShadow, { roughness: 0.8 });
+  inner.position.y = fp.h - 0.004;
+  g.add(inner);
   const handle = ctx.torus('handle', 0.028, 0.007, 8, 16, color, { roughness: 0.7 });
   handle.position.set(r + 0.024, fp.h * 0.55, 0);
   g.add(handle);
@@ -535,6 +601,10 @@ function buildBookend(fp: { w: number; d: number; h: number }, color: string, ct
   const plate = ctx.box('plate', 0.02, fp.h, fp.d, color);
   plate.position.set(-fp.w / 2 + 0.01, fp.h / 2 + 0.01, 0);
   g.add(plate);
+  // 擋板前緣 accent 細條
+  const trim = ctx.box('trim', 0.012, fp.h * 0.9, fp.d * 0.9, STUDY_PALETTE.accent, { roughness: 0.85 });
+  trim.position.set(-fp.w / 2 + 0.02, fp.h / 2 + 0.01, 0);
+  g.add(trim);
   return g;
 }
 
@@ -544,6 +614,9 @@ function buildOrnament(fp: { w: number; d: number; h: number }, color: string, c
   base.position.y = 0.01;
   g.add(base);
   const r = Math.min(fp.w / 2, fp.h - 0.02);
+  const neck = ctx.cyl('neck', 0.012, 0.014, 0.02, 10, STUDY_PALETTE.ink, { roughness: 0.7 });
+  neck.position.y = 0.03;
+  g.add(neck);
   const orb = ctx.sphere('orb', r, color, { roughness: 0.35, metalness: 0.4 });
   orb.position.y = 0.02 + r;
   g.add(orb);
@@ -565,6 +638,10 @@ function buildDrawer(
   panel.userData.baseZ = panel.position.z;
   panel.userData.openZ = ctx.anim?.drawerOut ?? ANIM_DEFAULTS.drawerOut;
   panel.userData.duration = ctx.anim?.duration ?? ANIM_DEFAULTS.duration;
+  // 面板小把手
+  const handle = ctx.box('handle', 0.06, 0.02, 0.02, STUDY_PALETTE.ink, { roughness: 0.7 });
+  handle.position.set(0, fp.h * 0.6, fp.d / 2 + 0.03);
+  g.add(handle);
   attach({ panel, kind: 'drawer' });
   g.add(panel);
   return g;
@@ -587,6 +664,10 @@ function buildBoxLid(
   const lid = ctx.box('lid', fp.w * 0.96, fp.h * 0.3, fp.d * 0.96, STUDY_PALETTE.lightWood, { roughness: 0.85 });
   lid.position.set(0, fp.h * 0.15, fp.d / 2);
   hinge.add(lid);
+  // 盒蓋提鈕
+  const knob = ctx.sphere('knob', 0.016, STUDY_PALETTE.ink, { roughness: 0.6 });
+  knob.position.set(0, fp.h * 0.32, fp.d / 2);
+  hinge.add(knob);
   g.add(hinge);
   hinge.userData.openAngle = ctx.anim?.lidOpen ?? ANIM_DEFAULTS.lidOpen;
   hinge.userData.damping = ctx.anim?.damping ?? ANIM_DEFAULTS.damping;
@@ -600,6 +681,13 @@ function buildCamera(fp: { w: number; d: number; h: number }, color: string, ctx
   const body = ctx.box('body', fp.w, fp.h, fp.d, color, { roughness: 0.6, metalness: 0.25 });
   body.position.y = fp.h / 2;
   g.add(body);
+  // 觀景窗小凸塊 + 閃光燈
+  const vf = ctx.box('vf', fp.w * 0.22, fp.h * 0.22, 0.02, STUDY_PALETTE.ink, { roughness: 0.6 });
+  vf.position.set(-fp.w * 0.25, fp.h * 0.82, fp.d / 2 + 0.01);
+  g.add(vf);
+  const flash = ctx.box('flash', fp.w * 0.16, fp.h * 0.16, 0.015, STUDY_PALETTE.paper, { roughness: 0.5 });
+  flash.position.set(fp.w * 0.28, fp.h * 0.8, fp.d / 2 + 0.01);
+  g.add(flash);
   const lens = ctx.cyl('lens', 0.03, 0.035, 0.05, 14, STUDY_PALETTE.ink, { roughness: 0.4, metalness: 0.4 });
   lens.rotation.x = Math.PI / 2;
   lens.position.set(0, fp.h / 2, fp.d / 2 + 0.025);
@@ -612,6 +700,10 @@ function buildCushion(fp: { w: number; d: number; h: number }, color: string, ct
   const body = ctx.box('body', fp.w, fp.h, fp.d, color, { roughness: 0.95 });
   body.position.y = fp.h / 2;
   g.add(body);
+  // 中心扣鈕
+  const button = ctx.cyl('button', 0.015, 0.015, 0.01, 12, STUDY_PALETTE.ink, { roughness: 0.9 });
+  button.position.y = fp.h + 0.002;
+  g.add(button);
   return g;
 }
 
@@ -634,6 +726,10 @@ function buildCurtain(
     fold.position.x = x;
     panel.add(fold);
   }
+  // 頂部簾頭細條
+  const header = ctx.box('header', fp.w, 0.04, 0.024, STUDY_PALETTE.ink, { roughness: 0.9 });
+  header.position.y = fp.h / 2 - 0.02;
+  panel.add(header);
   g.add(panel);
   attach({ panel, kind: 'curtain' });
   return g;
@@ -644,6 +740,10 @@ function buildFigurine(fp: { w: number; d: number; h: number }, color: string, c
   const base = ctx.cyl('base', 0.05, 0.055, 0.02, 12, STUDY_PALETTE.softShadow, { roughness: 0.9 });
   base.position.y = 0.01;
   g.add(base);
+  // 底座 accent 邊圈
+  const baseRing = ctx.cyl('base-ring', 0.052, 0.052, 0.008, 12, STUDY_PALETTE.accent, { roughness: 0.85 });
+  baseRing.position.y = 0.022;
+  g.add(baseRing);
   const torso = ctx.cyl('torso', 0.035, 0.045, fp.h * 0.55, 12, color, { roughness: 0.85 });
   torso.position.y = 0.02 + fp.h * 0.275;
   g.add(torso);
@@ -655,6 +755,10 @@ function buildFigurine(fp: { w: number; d: number; h: number }, color: string, c
 
 function buildSculpture(fp: { w: number; d: number; h: number }, color: string, ctx: BuildCtx): THREE.Group {
   const g = new THREE.Group();
+  // 底座方塊
+  const plinth = ctx.box('plinth', fp.w * 0.6, 0.03, fp.d * 0.6, STUDY_PALETTE.wood, { roughness: 0.9 });
+  plinth.position.y = 0.015;
+  g.add(plinth);
   const bottom = ctx.box('bottom', fp.w * 0.7, fp.h * 0.3, fp.d * 0.7, color);
   bottom.position.y = fp.h * 0.15;
   g.add(bottom);
@@ -671,6 +775,10 @@ function buildMirror(fp: { w: number; d: number; h: number }, color: string, ctx
   const g = new THREE.Group();
   const frame = ctx.box('frame', fp.w, fp.h, fp.d, color, { roughness: 0.7 });
   g.add(frame);
+  // 鏡面內襯邊條
+  const mat = ctx.box('mat', fp.w * 0.84, fp.h * 0.84, 0.004, STUDY_PALETTE.accent, { roughness: 0.8 });
+  mat.position.z = fp.d / 2 + 0.002;
+  g.add(mat);
   const glass = ctx.plane('glass', fp.w * 0.78, fp.h * 0.78, '#B9C2C4', { roughness: 0.15, metalness: 0.6 });
   glass.position.z = fp.d / 2 + 0.003;
   g.add(glass);
@@ -682,6 +790,10 @@ function buildRuler(fp: { w: number; d: number; h: number }, color: string, ctx:
   const body = ctx.box('body', fp.w, 0.01, fp.d, color, { roughness: 0.8 });
   body.position.y = 0.005;
   g.add(body);
+  // 刻度邊條
+  const edge = ctx.box('edge', fp.w * 0.9, 0.004, 0.012, STUDY_PALETTE.ink, { roughness: 0.8 });
+  edge.position.set(0, 0.01, fp.d / 2 - 0.006);
+  g.add(edge);
   return g;
 }
 
@@ -696,6 +808,10 @@ function buildOpenBook(fp: { w: number; d: number; h: number }, color: string, c
   right.position.set(halfW / 2, 0.03, 0);
   right.rotation.z = -0.18;
   g.add(right);
+  // 中縫書脊條
+  const spine = ctx.box('spine', 0.012, 0.014, fp.d, STUDY_PALETTE.ink, { roughness: 0.9 });
+  spine.position.set(0, 0.03, 0);
+  g.add(spine);
   return g;
 }
 
@@ -710,6 +826,11 @@ function buildPlate(fp: { w: number; d: number; h: number }, color: string, ctx:
   const disc = ctx.cyl('disc', r, r * 0.9, 0.016, 20, color, { roughness: 0.6 });
   disc.position.y = 0.008;
   g.add(disc);
+  // 盤沿圈
+  const rim = ctx.torus('rim', r * 0.92, 0.008, 8, 20, STUDY_PALETTE.softShadow, { roughness: 0.6 });
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.016;
+  g.add(rim);
   const well = ctx.cyl('well', r * 0.72, r * 0.72, 0.006, 20, STUDY_PALETTE.paper, { roughness: 0.7 });
   well.position.y = 0.018;
   g.add(well);
@@ -724,6 +845,14 @@ function buildBowl(fp: { w: number; d: number; h: number }, color: string, ctx: 
   const body = ctx.cyl('body', topR, topR * 0.55, bodyH, 16, color, { roughness: 0.65 });
   body.position.y = bodyH / 2;
   g.add(body);
+  // 碗沿薄邊 + 內底
+  const rim = ctx.torus('rim', topR * 0.96, 0.007, 8, 18, STUDY_PALETTE.softShadow, { roughness: 0.65 });
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = bodyH;
+  g.add(rim);
+  const inner = ctx.cyl('inner', topR * 0.7, topR * 0.6, 0.006, 16, STUDY_PALETTE.paper, { roughness: 0.7 });
+  inner.position.y = bodyH - 0.004;
+  g.add(inner);
   const foot = ctx.cyl('foot', topR * 0.4, topR * 0.34, 0.014, 12, STUDY_PALETTE.softShadow, { roughness: 0.85 });
   foot.position.y = 0.007;
   g.add(foot);
@@ -744,6 +873,10 @@ function buildJar(
   const body = ctx.cyl('body', r, r, bodyH, 16, color, { roughness: 0.55 });
   body.position.y = bodyH / 2;
   g.add(body);
+  // 標籤色帶
+  const label = ctx.cyl('label', r * 1.01, r * 1.01, bodyH * 0.32, 16, STUDY_PALETTE.paper, { roughness: 0.9 });
+  label.position.y = bodyH * 0.5;
+  g.add(label);
   if (!isStateful) {
     const lid = ctx.cyl('lid', r * 1.06, r * 1.06, 0.02, 16, STUDY_PALETTE.lightWood, { roughness: 0.85 });
     lid.position.y = bodyH + 0.01;
@@ -775,6 +908,10 @@ function buildBottle(fp: { w: number; d: number; h: number }, color: string, ctx
   const neck = ctx.cyl('neck', bodyR * 0.36, bodyR * 0.5, neckH, 12, color, { roughness: 0.5 });
   neck.position.y = bodyH + neckH / 2;
   g.add(neck);
+  // 瓶身標籤帶
+  const label = ctx.cyl('label', bodyR * 1.01, bodyR * 1.01, bodyH * 0.3, 14, STUDY_PALETTE.paper, { roughness: 0.9 });
+  label.position.y = bodyH * 0.45;
+  g.add(label);
   const cap = ctx.cyl('cap', bodyR * 0.4, bodyR * 0.4, 0.016, 12, STUDY_PALETTE.ink, { roughness: 0.6 });
   cap.position.y = bodyH + neckH + 0.008;
   g.add(cap);
@@ -789,12 +926,24 @@ function buildPot(fp: { w: number; d: number; h: number }, color: string, ctx: B
   const body = ctx.cyl('body', r, r * 0.94, bodyH, 18, color, { roughness: 0.45, metalness: 0.3 });
   body.position.y = bodyH / 2;
   g.add(body);
+  // 鍋沿圈
+  const rim = ctx.torus('rim', r * 0.96, 0.008, 8, 18, STUDY_PALETTE.softShadow, { roughness: 0.45, metalness: 0.3 });
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = bodyH;
+  g.add(rim);
   const handleL = ctx.box('handle-l', 0.05, 0.02, 0.04, STUDY_PALETTE.ink, { roughness: 0.5, metalness: 0.3 });
   handleL.position.set(-r - 0.02, bodyH * 0.6, 0);
   g.add(handleL);
   const handleR = ctx.box('handle-r', 0.05, 0.02, 0.04, STUDY_PALETTE.ink, { roughness: 0.5, metalness: 0.3 });
   handleR.position.set(r + 0.02, bodyH * 0.6, 0);
   g.add(handleR);
+  // 把手鉚釘小點
+  const rivetL = ctx.sphere('rivet-l', 0.008, STUDY_PALETTE.softShadow, { roughness: 0.5, metalness: 0.3 });
+  rivetL.position.set(-r - 0.02, bodyH * 0.6, 0.02);
+  g.add(rivetL);
+  const rivetR = ctx.sphere('rivet-r', 0.008, STUDY_PALETTE.softShadow, { roughness: 0.5, metalness: 0.3 });
+  rivetR.position.set(r + 0.02, bodyH * 0.6, 0.02);
+  g.add(rivetR);
   const lid = ctx.cyl('lid', r * 0.92, r * 0.92, 0.02, 18, STUDY_PALETTE.lightWood, { roughness: 0.8 });
   lid.position.y = bodyH + 0.01;
   g.add(lid);
@@ -811,9 +960,18 @@ function buildPan(fp: { w: number; d: number; h: number }, color: string, ctx: B
   const body = ctx.cyl('body', r, r * 0.88, 0.05, 18, color, { roughness: 0.45, metalness: 0.3 });
   body.position.y = 0.025;
   g.add(body);
+  // 鍋沿圈
+  const rim = ctx.torus('rim', r * 0.95, 0.007, 8, 18, STUDY_PALETTE.softShadow, { roughness: 0.45, metalness: 0.3 });
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.05;
+  g.add(rim);
   const handle = ctx.box('handle', 0.035, 0.02, 0.16, STUDY_PALETTE.ink, { roughness: 0.55 });
   handle.position.set(r + 0.08, 0.035, 0);
   g.add(handle);
+  // 鉚釘小點
+  const rivet = ctx.sphere('rivet', 0.008, STUDY_PALETTE.softShadow, { roughness: 0.5, metalness: 0.3 });
+  rivet.position.set(r + 0.02, 0.035, 0.015);
+  g.add(rivet);
   return g;
 }
 
@@ -824,6 +982,10 @@ function buildSpoon(fp: { w: number; d: number; h: number }, color: string, ctx:
   const handle = ctx.cyl('handle', 0.007, 0.007, handleH, 10, STUDY_PALETTE.ink, { roughness: 0.5 });
   handle.position.y = handleH / 2;
   g.add(handle);
+  // 頸部
+  const neck = ctx.cyl('neck', 0.006, 0.008, 0.02, 10, STUDY_PALETTE.ink, { roughness: 0.5 });
+  neck.position.y = handleH + 0.01;
+  g.add(neck);
   const head = ctx.sphere('head', 0.022, color, { roughness: 0.4, metalness: 0.2 });
   head.scale.set(0.8, 1.15, 0.5);
   head.position.y = handleH + 0.018;
@@ -843,6 +1005,13 @@ function buildChopsticks(fp: { w: number; d: number; h: number }, color: string,
   stickB.position.set(0.008, stickH / 2, 0);
   stickB.rotation.z = -0.04;
   g.add(stickB);
+  // 筷尾色帶
+  const bandA = ctx.box('band-a', 0.01, 0.02, 0.01, STUDY_PALETTE.accent, { roughness: 0.8 });
+  bandA.position.set(-0.008, stickH * 0.85, 0);
+  g.add(bandA);
+  const bandB = ctx.box('band-b', 0.01, 0.02, 0.01, STUDY_PALETTE.accent, { roughness: 0.8 });
+  bandB.position.set(0.008, stickH * 0.85, 0);
+  g.add(bandB);
   return g;
 }
 
@@ -859,6 +1028,9 @@ function buildFork(fp: { w: number; d: number; h: number }, color: string, ctx: 
   const tineL = ctx.box('tine-l', 0.008, 0.035, 0.006, color, { roughness: 0.4, metalness: 0.2 });
   tineL.position.set(-0.009, handleH + 0.045, 0);
   g.add(tineL);
+  const tineM = ctx.box('tine-m', 0.008, 0.035, 0.006, color, { roughness: 0.4, metalness: 0.2 });
+  tineM.position.set(0, handleH + 0.045, 0);
+  g.add(tineM);
   const tineR = ctx.box('tine-r', 0.008, 0.035, 0.006, color, { roughness: 0.4, metalness: 0.2 });
   tineR.position.set(0.009, handleH + 0.045, 0);
   g.add(tineR);
@@ -871,6 +1043,10 @@ function buildBoard(fp: { w: number; d: number; h: number }, color: string, ctx:
   const body = ctx.box('body', fp.w, 0.02, fp.d, color, { roughness: 0.85 });
   body.position.y = 0.01;
   g.add(body);
+  // 板緣深色帶
+  const edge = ctx.box('edge', fp.w, 0.006, fp.d * 0.12, STUDY_PALETTE.ink, { roughness: 0.85 });
+  edge.position.set(0, 0.012, fp.d / 2 - 0.01);
+  g.add(edge);
   const hole = ctx.circle('hole', 0.018, 12, STUDY_PALETTE.softShadow, { roughness: 0.9 });
   hole.rotation.x = -Math.PI / 2;
   hole.position.set(0, 0.021, -fp.d / 2 + 0.035);
@@ -884,6 +1060,10 @@ function buildTray(fp: { w: number; d: number; h: number }, color: string, ctx: 
   const base = ctx.box('base', fp.w, 0.016, fp.d, color, { roughness: 0.8 });
   base.position.y = 0.008;
   g.add(base);
+  // 盤底內襯薄墊
+  const liner = ctx.box('liner', fp.w * 0.86, 0.004, fp.d * 0.86, STUDY_PALETTE.softShadow, { roughness: 0.9 });
+  liner.position.y = 0.018;
+  g.add(liner);
   const rimH = Math.max(0.03, fp.h * 0.6);
   const rimF = ctx.box('rim-f', fp.w, rimH, 0.015, color, { roughness: 0.8 });
   rimF.position.set(0, rimH / 2 + 0.01, fp.d / 2 - 0.008);
@@ -911,6 +1091,10 @@ function buildTeaCup(fp: { w: number; d: number; h: number }, color: string, ctx
   const body = ctx.cyl('body', r, r * 0.86, bodyH, 16, color, { roughness: 0.6 });
   body.position.y = 0.008 + bodyH / 2;
   g.add(body);
+  // 杯內暗色面
+  const inner = ctx.cyl('inner', r * 0.86, r * 0.8, 0.008, 16, STUDY_PALETTE.softShadow, { roughness: 0.8 });
+  inner.position.y = 0.008 + bodyH - 0.004;
+  g.add(inner);
   const handle = ctx.torus('handle', 0.02, 0.006, 8, 14, color, { roughness: 0.6 });
   handle.position.set(r + 0.018, 0.008 + bodyH * 0.55, 0);
   g.add(handle);
@@ -924,6 +1108,10 @@ function buildSpatula(fp: { w: number; d: number; h: number }, color: string, ct
   const handle = ctx.box('handle', 0.016, handleH, 0.012, STUDY_PALETTE.ink, { roughness: 0.55 });
   handle.position.y = handleH / 2;
   g.add(handle);
+  // 頸部窄段
+  const neck = ctx.box('neck', 0.014, 0.02, 0.01, STUDY_PALETTE.ink, { roughness: 0.55 });
+  neck.position.y = handleH + 0.01;
+  g.add(neck);
   const blade = ctx.box('blade', 0.05, 0.05, 0.008, color, { roughness: 0.45, metalness: 0.2 });
   blade.position.y = handleH + 0.025;
   g.add(blade);
@@ -937,6 +1125,11 @@ function buildPotLid(fp: { w: number; d: number; h: number }, color: string, ctx
   const disc = ctx.cyl('disc', r, r * 0.9, 0.02, 18, color, { roughness: 0.45, metalness: 0.25 });
   disc.position.y = 0.01;
   g.add(disc);
+  // 蓋沿圈
+  const rim = ctx.torus('rim', r * 0.95, 0.007, 8, 18, STUDY_PALETTE.softShadow, { roughness: 0.45, metalness: 0.25 });
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.02;
+  g.add(rim);
   const knob = ctx.sphere('knob', 0.018, STUDY_PALETTE.ink, { roughness: 0.5 });
   knob.position.y = 0.035;
   g.add(knob);

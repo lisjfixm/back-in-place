@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * 書房暖色盤與材質工廠（GDD 13.6.2／13.6.4）。
@@ -50,6 +51,55 @@ export type MaterialOpts = {
   emissiveIntensity?: number;
 };
 
+/** 材質等級：依物體表面材質給定粗糙度／金屬度預設，不含 color／emissive */
+export type MaterialGrade = 'wood' | 'ceramic' | 'metal' | 'paper' | 'glass' | 'fabric';
+
+/** 各材質等級的粗糙度／金屬度預設值 */
+export const MATERIAL_GRADES: Record<MaterialGrade, { roughness: number; metalness: number }> = {
+  /** 木質：哑光木家具與實木件 */
+  wood: { roughness: 0.8, metalness: 0 },
+  /** 陶瓷／漆面：杯盤、碗罐等上釉件 */
+  ceramic: { roughness: 0.5, metalness: 0 },
+  /** 金屬：刀具、鍋具、電子件金屬外殼 */
+  metal: { roughness: 0.35, metalness: 0.35 },
+  /** 紙張：書本、文件、書頁與紙片 */
+  paper: { roughness: 0.95, metalness: 0 },
+  /** 玻璃：鏡面、反光面（高光滑、帶金屬反光） */
+  glass: { roughness: 0.15, metalness: 0.6 },
+  /** 織品：布料、枕墊與軟墊 */
+  fabric: { roughness: 0.95, metalness: 0 },
+};
+
+/** 依 category／meshId／subcategory 推斷材質等級，回傳 roughness／metalness 覆寫（不帶 color／emissive） */
+export function gradeFor(category: string, meshId?: string, subcategory?: string): MaterialOpts {
+  const cat = category.toLowerCase();
+  const sub = (subcategory ?? '').toLowerCase();
+  const mesh = (meshId ?? '').toLowerCase();
+
+  const paperSubs = ['paper', 'letter'];
+  const paperMeshes = ['letter-sheet', 'paper-stack'];
+  const ceramicSubs = ['cup', 'plate', 'bowl', 'jar'];
+  const ceramicMeshes = ['mug-cup', 'tea-cup', 'plate-disc', 'bowl-taper', 'jar-cylinder', 'bottle-narrow'];
+  const metalSubs = ['pot', 'pan', 'spoon', 'spatula', 'scissors', 'cutlery', 'fork'];
+  const metalMeshes = ['pot-body', 'pan-body', 'spoon-cyl', 'fork-cyl', 'chopstick-pair', 'pot-lid'];
+  const fabricSubs = ['cloth', 'fabric', 'pillow'];
+  const fabricMeshes = ['cloth-plane', 'cushion'];
+
+  let grade: MaterialGrade = 'wood';
+  if (cat === 'book' || cat === 'document' || paperSubs.includes(sub) || paperMeshes.includes(mesh)) {
+    grade = 'paper';
+  } else if (cat === 'tableware' || ceramicSubs.includes(sub) || ceramicMeshes.includes(mesh)) {
+    grade = 'ceramic';
+  } else if (cat === 'electronic' || cat === 'cookware' || metalSubs.includes(sub) || metalMeshes.includes(mesh)) {
+    grade = 'metal';
+  } else if (cat === 'bedding' || fabricSubs.includes(sub) || fabricMeshes.includes(mesh)) {
+    grade = 'fabric';
+  } else if (sub === 'mirror' || mesh === 'mirror-panel') {
+    grade = 'glass';
+  }
+  return { ...MATERIAL_GRADES[grade] };
+}
+
 /**
  * 標準材質工廠：預設 roughness 0.7–0.9、metalness 0；
  * 透明度與自發光由選項覆寫，供提示呼吸／槽位高亮使用。
@@ -70,6 +120,23 @@ export function standardMaterial(color: string, opts: MaterialOpts = {}): THREE.
 /** 接觸陰影暗盤（fake AO）用色與預設透明度 */
 export const AO_DISC_COLOR = '#6B5B45';
 export const AO_DISC_OPACITY = 0.22;
+/** AO 暗盤半徑倍率：以 footprint 最大邊長乘此倍率為基礎半徑 */
+export const AO_DISC_RADIUS = 0.58;
+
+/** 各尺寸 tier 的暗盤透明度與半徑微調：小件略深、大件略淺，落影紮實但不發黑 */
+const AO_TIER_OPACITY: Record<string, number> = { S: 0.24, M: AO_DISC_OPACITY, L: 0.2 };
+const AO_TIER_RADIUS: Record<string, number> = { S: 0.96, M: 1, L: 1.04 };
+
+/** 依 tier 取得 AO 盤透明度（缺 tier 回預設 0.22） */
+export function aoDiscOpacity(tier: string): number {
+  return AO_TIER_OPACITY[tier] ?? AO_DISC_OPACITY;
+}
+
+/** 依 tier 與 footprint 尺寸取得 AO 盤半徑（公尺） */
+export function aoDiscRadius(tier: string, w: number, d: number): number {
+  const base = Math.max(w, d) * AO_DISC_RADIUS;
+  return base * (AO_TIER_RADIUS[tier] ?? 1);
+}
 
 /**
  * 不透明標準材質快取：同款家具／重複件共用同一材質實例，降低材質切換開銷
@@ -127,6 +194,7 @@ export function disposeCachedMaterials(): void {
   materialCache.forEach((mat) => mat.dispose());
   materialCache.clear();
   sharedMaterials.clear();
+  disposeCachedOutlineMaterials();
 }
 
 /**
@@ -163,4 +231,118 @@ export function isCachedGeometry(geo: THREE.BufferGeometry): boolean {
 export function disposeCachedGeometries(): void {
   geometryCache.forEach((geo) => geo.dispose());
   geometryCache.clear();
+}
+
+// ---------------------------------------------------------------------------
+// 稜角描邊工廠（EdgesGeometry）：低模繪本風墨線；單一群組的多條邊緣幾何
+// 合併成一份 LineSegments，避免每個 Mesh 一條線段撐高 draw call。
+// 線材質共享一份 LineBasicMaterial；合併幾何逐群組獨立，dispose 隨場景釋放。
+// ---------------------------------------------------------------------------
+
+/** 描邊預設值：墨線色、透明度、轉稈門檻角度（度） */
+export const OUTLINE_DEFAULTS = {
+  color: '#3A322A',
+  opacity: 0.3,
+  thresholdAngle: 20,
+} as const;
+
+/** 微小副件豁免門檻：幾何最小邊長低於此值（公尺）的 Mesh 不納入描邊 */
+export const OUTLINE_MIN_SIZE = 0.012;
+
+/** 共享描邊線材質快取：同 color／opacity 共用一份 LineBasicMaterial */
+const outlineMaterialCache = new Map<string, THREE.LineBasicMaterial>();
+const outlineSharedMaterials = new Set<THREE.LineBasicMaterial>();
+
+/** 取得（或建立）共享描邊線材質；不逐件 new */
+function getOutlineMaterial(color: string, opacity: number): THREE.LineBasicMaterial {
+  const key = `${color}|${opacity}`;
+  let mat = outlineMaterialCache.get(key);
+  if (!mat) {
+    mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity, linewidth: 1 });
+    mat.userData.sharedOutline = true;
+    outlineMaterialCache.set(key, mat);
+    outlineSharedMaterials.add(mat);
+  }
+  return mat;
+}
+
+/** 該材質是否為共享描邊線材質（dispose 路徑據此跳過逐件釋放） */
+export function isOutlineSharedMaterial(mat: THREE.Material | null | undefined): boolean {
+  return mat instanceof THREE.LineBasicMaterial && outlineSharedMaterials.has(mat);
+}
+
+/** Mesh 幾何 bounding box 的最小邊長（公尺）；用於微小副件豁免判定 */
+function meshMinSize(mesh: THREE.Mesh): number {
+  mesh.geometry.computeBoundingBox();
+  const box = mesh.geometry.boundingBox;
+  if (!box) return Infinity;
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  return Math.min(size.x, size.y, size.z);
+}
+
+/**
+ * 對群組內符合條件的 Mesh 生成稜角線段：所有 EdgesGeometry 依 Mesh 局部矩陣
+ * （含父鏈到目標群組）烘焙後合併為單一份幾何，群組只掛一條 LineSegments。
+ * EdgesGeometry 依 thresholdAngle 只保留明顯轉稈，圓柱／球平滑弧面不貼滿。
+ * 拾取代理（userData.itemId）、透明件（AO 盤、槽位預覽）、不可見件與微小副件跳過。
+ * 回傳合併後的單一 LineSegments（無合格 Mesh 時回傳空陣列）。
+ */
+export function addOutlineLines(
+  group: THREE.Group,
+  opts: { color?: string; opacity?: number; thresholdAngle?: number } = {},
+): THREE.LineSegments[] {
+  const color = opts.color ?? OUTLINE_DEFAULTS.color;
+  const opacity = opts.opacity ?? OUTLINE_DEFAULTS.opacity;
+  const threshold = opts.thresholdAngle ?? OUTLINE_DEFAULTS.thresholdAngle;
+  const lineMat = getOutlineMaterial(color, opacity);
+
+  const meshes: THREE.Mesh[] = [];
+  group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData.itemId) return;
+    if (!obj.visible) return;
+    const mat = obj.material as THREE.Material;
+    if (mat instanceof THREE.MeshStandardMaterial && mat.transparent && mat.opacity < 1) return;
+    // 細把手、色帶、鉚釘小點等微小副件不描邊，避免細條墨線糊成一片
+    if (meshMinSize(obj) < OUTLINE_MIN_SIZE) return;
+    meshes.push(obj);
+  });
+
+  if (meshes.length === 0) return [];
+
+  const edgeGeos: THREE.BufferGeometry[] = [];
+  for (const mesh of meshes) {
+    const edges = new THREE.EdgesGeometry(mesh.geometry, threshold);
+    // 烘焙 mesh 相對目標群組的變換：局部矩陣累乘父鏈矩陣
+    const chain: THREE.Object3D[] = [];
+    let node: THREE.Object3D | null = mesh;
+    while (node && node !== group) {
+      chain.unshift(node);
+      node = node.parent;
+    }
+    const localToGroup = new THREE.Matrix4().identity();
+    for (const ancestor of chain) {
+      ancestor.updateMatrix();
+      localToGroup.multiply(ancestor.matrix);
+    }
+    edges.applyMatrix4(localToGroup);
+    edgeGeos.push(edges);
+  }
+
+  const merged = mergeGeometries(edgeGeos, false) ?? new THREE.BufferGeometry();
+  // 暫態邊緣幾何合併後即可釋放，避免滞留 GPU 資源
+  edgeGeos.forEach((geo) => geo.dispose());
+
+  const line = new THREE.LineSegments(merged, lineMat);
+  line.visible = true;
+  group.add(line);
+  return [line];
+}
+
+/** 釋放共享描邊線材質（關卡切換時由渲染器經 disposeCachedMaterials 統一調用） */
+export function disposeCachedOutlineMaterials(): void {
+  outlineMaterialCache.forEach((mat) => mat.dispose());
+  outlineMaterialCache.clear();
+  outlineSharedMaterials.clear();
 }

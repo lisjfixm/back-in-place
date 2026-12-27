@@ -8,6 +8,7 @@ import {
   disposeCachedGeometries,
   isCachedGeometry,
   isSharedMaterial,
+  isOutlineSharedMaterial,
   cloneForHighlight,
 } from './visual/palette';
 import { buildRoom, type Surface } from './visual/roomBuilder';
@@ -61,6 +62,33 @@ const PANEL_DRAWER_OPEN = 0.1;
 /** 盒蓋翻轉開角預設（弧度，繞鉸鏈 x 軸；item.anim.lidOpen 可覆寫） */
 const PANEL_LID_OPEN = -1.15;
 
+/** 燈光／曝光／fog 視覺基準（第九輪視覺重做：暖色低模繪本風） */
+const LIGHT_TUNING = {
+  /** 環境光強度（原 0.5，降為低基線，避免整體發灰） */
+  ambient: 0.25,
+  /** 半球光：天空暖黃／地面木棕 */
+  hemiSky: '#FFF3D9',
+  hemiGround: '#8A6A4A',
+  hemiIntensity: 0.5,
+  /** 主方向光：偏暖白光 */
+  keyColor: '#FFF1DC',
+  keyIntensity: 1.1,
+  /** 補光：偏冷淡藍，平衡主光暖調 */
+  fillColor: '#DDE8F0',
+  fillIntensity: 0.3,
+  /** 陰影偏移：消除貼面漂浮與齒邊 */
+  shadowBias: -0.0005,
+  shadowNormalBias: 0.02,
+} as const;
+
+/** 曝光與色階：ACESFilmic 色調映射＋sRGB 輸出，避免平塗色過曝 */
+const RENDERER_TUNING = {
+  toneMappingExposure: 1.05,
+} as const;
+
+/** 遠景霧：貼背景色，near／far 依相機距離設定，不遮擋中景 */
+const FOG_TUNING = { near: 6, far: 12 } as const;
+
 /** 盒蓋緩動：damping=0 純 ease-out；>0 走 back-out 微過衝後回穩 */
 function lidEase(t: number, damping: number): number {
   if (damping <= 0) return 1 - Math.pow(1 - t, 3);
@@ -89,6 +117,10 @@ export class SceneRenderer {
   private bounceFlash = new Map<string, number>();
   /** 暫存欄中的物件：舞台隱藏且不參與拾取 */
   private hiddenIds = new Set<string>();
+  /** 場景燈光參照：dispose 時一併從場景移除 */
+  private lights: THREE.Light[] = [];
+  /** 場景霧參照：dispose 時釋放 */
+  private fog: THREE.Fog | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -104,6 +136,10 @@ export class SceneRenderer {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      // 色調映射與輸出色彩空間：ACESFilmic 收束高光，sRGB 輸出匹配書房暖色盤
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.toneMappingExposure = RENDERER_TUNING.toneMappingExposure;
 
       const cam = level.scene.camera;
       this.camera.position.set(cam.position.x, cam.position.y, cam.position.z);
@@ -113,6 +149,11 @@ export class SceneRenderer {
       this.camera.far = cam.far;
 
       this.scene.background = new THREE.Color(level.scene.background.color ?? STUDY_PALETTE.background);
+
+      // 極淡遠景霧：色取背景色，near／far 包住中景之外的遠端，不遮擋物件
+      const fogColor = new THREE.Color(level.scene.background.color ?? STUDY_PALETTE.background);
+      this.fog = new THREE.Fog(fogColor, FOG_TUNING.near, FOG_TUNING.far);
+      this.scene.fog = this.fog;
 
       this.applyLights(level);
 
@@ -134,28 +175,43 @@ export class SceneRenderer {
 
   private applyLights(level: Level): void {
     const lights = level.scene.lights;
-    this.scene.add(new THREE.AmbientLight(0xffffff, lights.ambient));
+    const bounds = level.scene.room.bounds;
+    this.lights = [];
 
-    const dir = new THREE.DirectionalLight(0xffffff, lights.directional.intensity);
+    // 環境光降為低基線，整體明暗交給半球光與主光塑造
+    const ambient = new THREE.AmbientLight(0xffffff, LIGHT_TUNING.ambient);
+    this.scene.add(ambient);
+    this.lights.push(ambient);
+
+    // 半球光：天空暖黃補上向光面，地面木棕回饋陰暗面，避免純環境光發灰
+    const hemi = new THREE.HemisphereLight(LIGHT_TUNING.hemiSky, LIGHT_TUNING.hemiGround, LIGHT_TUNING.hemiIntensity);
+    this.scene.add(hemi);
+    this.lights.push(hemi);
+
+    const dir = new THREE.DirectionalLight(LIGHT_TUNING.keyColor, LIGHT_TUNING.keyIntensity);
     dir.position.set(lights.directional.position.x, lights.directional.position.y, lights.directional.position.z);
     dir.castShadow = lights.directional.shadow;
     if (dir.castShadow) {
       dir.shadow.mapSize.set(lights.shadowMapSize, lights.shadowMapSize);
-      dir.shadow.camera.left = -3.5;
-      dir.shadow.camera.right = 3.5;
-      dir.shadow.camera.top = 3;
-      dir.shadow.camera.bottom = -1;
+      // 陰影視錐依房間 bounds 貼合：左右跨房間寬，上下覆蓋地坪至頂部
+      dir.shadow.camera.left = -bounds.w / 2;
+      dir.shadow.camera.right = bounds.w / 2;
+      dir.shadow.camera.top = bounds.h;
+      dir.shadow.camera.bottom = -bounds.d / 4;
       dir.shadow.camera.near = 0.5;
       dir.shadow.camera.far = 12;
-      dir.shadow.bias = -0.0008;
+      dir.shadow.bias = LIGHT_TUNING.shadowBias;
+      dir.shadow.normalBias = LIGHT_TUNING.shadowNormalBias;
     }
     this.scene.add(dir);
+    this.lights.push(dir);
 
-    if (lights.fill) {
-      const fill = new THREE.DirectionalLight(0xfff2e0, lights.fill.intensity);
-      fill.position.set(lights.fill.position.x, lights.fill.position.y, lights.fill.position.z);
-      this.scene.add(fill);
-    }
+    // 補光偏冷淡藍，位置沿用關卡資料；強度固定低基線
+    const fill = new THREE.DirectionalLight(LIGHT_TUNING.fillColor, LIGHT_TUNING.fillIntensity);
+    const fillPos = lights.fill?.position;
+    fill.position.set(fillPos?.x ?? -2.5, fillPos?.y ?? 2.0, fillPos?.z ?? 1.5);
+    this.scene.add(fill);
+    this.lights.push(fill);
   }
 
   private buildSlots(slots: Slot[]): void {
@@ -569,8 +625,18 @@ export class SceneRenderer {
         };
         if (Array.isArray(mat)) mat.forEach(disposeOne);
         else disposeOne(mat);
+      } else if (obj instanceof THREE.LineSegments) {
+        // 稜角描邊線段：邊緣幾何入共享幾何快取、線材質共享，均由快取統一釋放
+        if (obj.geometry && !isCachedGeometry(obj.geometry)) obj.geometry.dispose();
+        const mat = obj.material;
+        if (!isOutlineSharedMaterial(mat)) disposeMaterial(mat);
       }
     });
+    // 燈光與霧從場景移除並釋放參照
+    this.lights.forEach((light) => this.scene.remove(light));
+    this.lights = [];
+    this.fog = null;
+    this.scene.fog = null;
     this.items.clear();
     this.slots.clear();
     this.roomSurfaces = [];

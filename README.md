@@ -1,7 +1,7 @@
 # 物歸原位 · Back in Place
 
 3D 休閒整理收納解謎：觀察原樣快照 → 比對亂局 → 把散落物件一一放回原位。
-目前為第八輪技術債閉合＋廚房包上線版：旋轉判定支援 yaw／pitch／roll 軸向過濾、幾何與基礎材質共享快取、亂局距離／角度下限掃描；第二包「廚房」10 關題庫落地，含杯盤碗罐、調味瓶、鍋具、餐具與砧板托盤等低模造型與多色圖示。程序化 low-poly 房間家具、物件造型、燈光陰影、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
+目前為第九輪視覺品質重做版：ACESFilmic 色調映射＋sRGB 輸出、半球光與冷暖主補光重平衡、材質粗糙度／金屬度分級、稜角墨線描邊（合併單線段）、房間護牆板與家具結構線、物件副件與層次精修，配色依各包 theme palette 派生。第八輪技術債閉合成果（旋轉軸向判定、共享快取、亂局下限掃描）與第二包「廚房」10 關題庫齊全。程序化 low-poly 房間家具、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
 
 ## 啟動方式
 
@@ -20,6 +20,33 @@ npm run dev       # 開發伺服器，埠 3000
 | `npm run lint` | `tsc --noEmit` 型別檢查 |
 | `npm test` | 執行 node:test 邏輯單元測試（tsx --test） |
 | `npm run scan` | 題庫離線掃描：Schema 校驗、件數／槽位／機制盤點 |
+
+## 第九輪：視覺品質重做（燈光／材質／描邊／房間細節／造型精修）
+
+### 燈光與曝光（B）
+
+- renderer 啟用 `ACESFilmicToneMapping`、`SRGBColorSpace` 輸出、exposure 1.05；Ambient 降至 0.25，新增 HemisphereLight（天空暖黃 `#FFF3D9`／地面木棕 `#8A6A4A`，0.5），主方向光偏暖 `#FFF1DC` 1.1，補光偏冷 `#DDE8F0` 0.3。
+- 陰影視錐依房間 bounds 貼合，bias -0.0005、normalBias 0.02；場景加極淡 Fog（near 6／far 12）拉出深度。
+
+### 材質分級與描邊（A／B）
+
+- `gradeFor` 依 category／meshId／subcategory 套用粗糙度／金屬度：紙 0.95、陶瓷漆面 0.5、金屬 0.35／metalness 0.35、織品 0.95、玻璃 0.15／0.6、木質兜底 0.8。
+- `addOutlineLines` 對群組主體生成 EdgesGeometry 墨線（ink `#3A322A`、opacity 0.3、threshold 20°），邊緣幾何合併為單一 LineSegments；微小副件（最小邊 < 0.012 m）豁免；拾取代理與透明件不描邊；線材質共享、dispose 統一釋放。
+
+### 房間與家具（C）
+
+- 房間配色經 `getPack(level.packId)` 讀取 theme palette 派生：背景取 palette.background，主木＝accent 壓暗一階，淺木＝accent 混紙色，ink 取 palette.ink；取不到 pack 退回書房暖色。
+- 地板板縫條、踢腳線加深、後牆護牆板與上沿壓條；書架層板前緣壓條、書桌兩階木色與桌沿橫撐、邊櫃門板分縫與把手；家具表面高度與 surfaces 契約不變。
+
+### 物件造型精修（D）
+
+- 39 個造型模板補主色＋輔助色副件：書脊／頁緣／書頭帶、杯內暗色面、碗沿圈足、罐瓶標籤色帶與蓋、鍋沿鉚釘與蓋鈕、餐具齒頭、盆栽盆沿與雙層葉色、燈罩內側色差等；球分段提升至 18×14，圓柱分段下限 16。
+
+### 本輪範圍與測試
+
+- 只動視覺層：玩法判定、store、題庫資料、Schema、解鎖規則、音訊、UI 元件未改。`npm test` 共 456 項全綠（456 pass / 0 fail），`npm run scan` 通過，`VITE_BASE=/back-in-place/ npm run build` 成功。
+- 預算觀測（幾何推算口徑）：最差關 mesh 116、合併後線段 14、三角形 2030、互動件 11；三角形遠低於 30k 上限，線段與互動件達標；物件網格數仍高於 60 願景值（沿用既有共享材質／幾何批次實際 draw call 低於網格數）。
+- 已知殘留：雲端無 GPU 未實機截圖校準色階；stub 四包無題庫，配色派生路徑未被實際關卡載入；合併描邊幾何逐群組獨立、未再做指紋複用。
 
 ## 第八輪：技術債閉合與廚房包題庫
 
@@ -238,7 +265,7 @@ npm run dev       # 開發伺服器，埠 3000
 
 ## 環境說明
 
-驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（432 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
+驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（456 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
 執行期 WebGL 上下文初始化失敗屬環境限制，不視為程式碼 bug；舞台掛載失敗時畫面顯示友善提示。
 
 ## 目錄概覽

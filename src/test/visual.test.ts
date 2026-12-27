@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { Item, Level, Slot } from '../types';
-import { buildRoom, type Surface } from '../modules/visual/roomBuilder';
+import { buildRoom, type Surface, SURFACE_HEIGHT } from '../modules/visual/roomBuilder';
 import { buildItemMesh } from '../modules/visual/itemBuilder';
 import { MotionController, MOTION, breathFactor } from '../modules/visual/tween';
 import { ParticleLayer, PARTICLE } from '../modules/visual/particles';
@@ -14,10 +14,16 @@ import {
   sharedBaseMaterial,
   isSharedMaterial,
   cloneForHighlight,
+  gradeFor,
+  addOutlineLines,
+  isOutlineSharedMaterial,
+  aoDiscOpacity,
+  aoDiscRadius,
+  OUTLINE_DEFAULTS,
 } from '../modules/visual/palette';
 import { SceneRenderer } from '../modules/SceneRenderer';
 import { validateLevel } from '../schema/level.schema';
-import { registry } from '../data/registry';
+import { registry, getPack } from '../data/registry';
 import { makeItem } from './fixtures';
 import { level as level11 } from '../data/packs/study/levels/level-1-1';
 
@@ -592,5 +598,277 @@ describe('anim 欄位 schema 校驗', () => {
     badDamping.items[0].anim = { damping: 1.5 };
     const r2 = validateLevel(badDamping);
     assert.equal(r2.ok, false);
+  });
+});
+
+describe('材質分級 gradeFor（第九輪視覺重做）', () => {
+  it('書本／文件／紙類回傳紙張等級：roughness 0.95、metalness 0', () => {
+    assert.deepEqual(gradeFor('book'), { roughness: 0.95, metalness: 0 });
+    assert.deepEqual(gradeFor('document'), { roughness: 0.95, metalness: 0 });
+    assert.deepEqual(gradeFor('book', 'letter-sheet'), { roughness: 0.95, metalness: 0 });
+    assert.deepEqual(gradeFor('stationery', undefined, 'paper'), { roughness: 0.95, metalness: 0 });
+  });
+
+  it('餐具／杯盤碗罐回傳陶瓷等級：roughness 0.5、metalness 0', () => {
+    assert.deepEqual(gradeFor('tableware'), { roughness: 0.5, metalness: 0 });
+    assert.deepEqual(gradeFor('kitchenware', undefined, 'cup'), { roughness: 0.5, metalness: 0 });
+    assert.deepEqual(gradeFor('decor', 'mug-cup'), { roughness: 0.5, metalness: 0 });
+  });
+
+  it('電子件／鍋具／金屬餐具回傳金屬等級：roughness 0.35、metalness 0.35', () => {
+    assert.deepEqual(gradeFor('electronic'), { roughness: 0.35, metalness: 0.35 });
+    assert.deepEqual(gradeFor('cookware'), { roughness: 0.35, metalness: 0.35 });
+    assert.deepEqual(gradeFor('utensil', undefined, 'spoon'), { roughness: 0.35, metalness: 0.35 });
+    assert.deepEqual(gradeFor('decor', 'pot-body'), { roughness: 0.35, metalness: 0.35 });
+  });
+
+  it('寢具／布料枕墊回傳織品等級：roughness 0.95、metalness 0', () => {
+    assert.deepEqual(gradeFor('bedding'), { roughness: 0.95, metalness: 0 });
+    assert.deepEqual(gradeFor('decor', undefined, 'fabric'), { roughness: 0.95, metalness: 0 });
+    assert.deepEqual(gradeFor('decor', 'cushion'), { roughness: 0.95, metalness: 0 });
+  });
+
+  it('鏡面件回傳玻璃等級：roughness 0.15、metalness 0.6', () => {
+    assert.deepEqual(gradeFor('decor', undefined, 'mirror'), { roughness: 0.15, metalness: 0.6 });
+    assert.deepEqual(gradeFor('decor', 'mirror-panel'), { roughness: 0.15, metalness: 0.6 });
+  });
+
+  it('其餘分類兜底木質：roughness 0.8、metalness 0', () => {
+    assert.deepEqual(gradeFor('decor'), { roughness: 0.8, metalness: 0 });
+    assert.deepEqual(gradeFor('furniture'), { roughness: 0.8, metalness: 0 });
+    assert.deepEqual(gradeFor('unknown-category'), { roughness: 0.8, metalness: 0 });
+  });
+
+  it('分級結果只含 roughness／metalness，不帶 color／emissive', () => {
+  const opts = gradeFor('book', 'book-box', 'hardcover');
+    assert.deepEqual(Object.keys(opts).sort(), ['metalness', 'roughness']);
+  });
+});
+
+describe('稜角描邊工廠 addOutlineLines（第九輪視覺重做）', () => {
+  function resetCaches(): void {
+    disposeCachedMaterials();
+    disposeCachedGeometries();
+  }
+
+  it('方塊 Mesh 產生單一條 LineSegments，合併幾何含邊緣頂點', () => {
+    resetCaches();
+    const group = new THREE.Group();
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.12, 0.08),
+      sharedBaseMaterial('#7a5c3e'),
+    );
+    group.add(mesh);
+
+    const lines = addOutlineLines(group);
+    assert.equal(lines.length, 1);
+    assert.ok(lines[0] instanceof THREE.LineSegments);
+    const pos = lines[0].geometry.getAttribute('position');
+    assert.ok(pos && pos.count > 0);
+    assert.ok(isOutlineSharedMaterial(lines[0].material as THREE.Material));
+    resetCaches();
+  });
+
+  it('多個 Mesh 合併為同一條 LineSegments（單一群組單一線段）', () => {
+    resetCaches();
+    const group = new THREE.Group();
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.08), sharedBaseMaterial('#7a5c3e')));
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), sharedBaseMaterial('#7a5c3e')));
+
+    const lines = addOutlineLines(group);
+    assert.equal(lines.length, 1, '群組只應掛一條合併後的 LineSegments');
+    const pos = lines[0].geometry.getAttribute('position');
+    assert.ok(pos.count > 24, '兩個方塊的邊緣頂點應都進同一份合併幾何');
+    resetCaches();
+  });
+
+  it('微小副件（最小邊長 < 0.012）豁免描邊', () => {
+    resetCaches();
+    const group = new THREE.Group();
+    const big = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.08), sharedBaseMaterial('#7a5c3e'));
+    const tiny = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.008, 0.05), sharedBaseMaterial('#7a5c3e'));
+    group.add(big, tiny);
+
+    const lines = addOutlineLines(group);
+    assert.equal(lines.length, 1);
+    // 僅大方塊入鏈：方塊 12 條邊＝24 頂點
+    const pos = lines[0].geometry.getAttribute('position');
+    assert.equal(pos.count, 24);
+    resetCaches();
+  });
+
+  it('子網格變換烘焙進合併幾何（群組空間座標）', () => {
+    resetCaches();
+    const group = new THREE.Group();
+    const inner = new THREE.Group();
+    inner.position.y = 0.5;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), sharedBaseMaterial('#7a5c3e'));
+    inner.add(mesh);
+    group.add(inner);
+
+    const lines = addOutlineLines(group);
+    assert.equal(lines.length, 1);
+    const box = new THREE.Box3().setFromBufferAttribute(lines[0].geometry.getAttribute('position') as THREE.BufferAttribute);
+    assert.ok(Math.abs(box.min.y - 0.45) < 1e-6, `min.y=${box.min.y}`);
+    assert.ok(Math.abs(box.max.y - 0.55) < 1e-6, `max.y=${box.max.y}`);
+    resetCaches();
+  });
+
+  it('不同群組各自獨立合併幾何，線材質仍共享', () => {
+    resetCaches();
+    const geo = new THREE.BoxGeometry(0.1, 0.12, 0.08);
+    const g1 = new THREE.Group();
+    g1.add(new THREE.Mesh(geo, sharedBaseMaterial('#7a5c3e')));
+    const g2 = new THREE.Group();
+    g2.add(new THREE.Mesh(geo, sharedBaseMaterial('#7a5c3e')));
+
+    const l1 = addOutlineLines(g1);
+    const l2 = addOutlineLines(g2);
+    assert.equal(l1.length, 1);
+    assert.equal(l2.length, 1);
+    assert.notEqual(l1[0].geometry, l2[0].geometry, '合併幾何逐群組獨立');
+    assert.equal(l1[0].material, l2[0].material, '描邊應共享同一份 LineBasicMaterial');
+    resetCaches();
+  });
+
+  it('透明件（AO 盤／預覽）與拾取代理不描邊', () => {
+    resetCaches();
+    const group = new THREE.Group();
+    const ao = new THREE.Mesh(
+      new THREE.CircleGeometry(0.06, 20),
+      sharedBaseMaterial('#6B5B45', { opacity: 0.22 }),
+    );
+    const proxy = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.16, 0.1),
+      sharedBaseMaterial('#000000', { opacity: 0 }),
+    );
+    proxy.userData.itemId = 'proxy-1';
+    group.add(ao, proxy);
+
+    const lines = addOutlineLines(group);
+    assert.equal(lines.length, 0);
+    resetCaches();
+  });
+
+  it('預設描邊常數：墨線色、透明度 0.3、門檻 20°', () => {
+    assert.equal(OUTLINE_DEFAULTS.color, '#3A322A');
+    assert.equal(OUTLINE_DEFAULTS.opacity, 0.3);
+    assert.equal(OUTLINE_DEFAULTS.thresholdAngle, 20);
+  });
+
+  it('dispose 後共享幾何與線材質追蹤清空，重複 dispose 不拋錯', () => {
+    resetCaches();
+    const geo = new THREE.BoxGeometry(0.1, 0.12, 0.08);
+    const group = new THREE.Group();
+    group.add(new THREE.Mesh(geo, sharedBaseMaterial('#7a5c3e')));
+    const lines = addOutlineLines(group);
+    assert.ok(lines.length > 0);
+
+  disposeCachedGeometries();
+    disposeCachedMaterials();
+    assert.equal(cachedGeometryCount(), 0);
+    assert.equal(cachedMaterialCount(), 0);
+    disposeCachedGeometries();
+    disposeCachedMaterials();
+  });
+});
+
+describe('AO 暗盤分級參數（第九輪視覺重做）', () => {
+  it('小件略深、大件略淺，M tier 維持預設 0.22', () => {
+    assert.equal(aoDiscOpacity('S'), 0.24);
+    assert.equal(aoDiscOpacity('M'), 0.22);
+    assert.equal(aoDiscOpacity('L'), 0.2);
+    assert.equal(aoDiscOpacity('X'), 0.22);
+  });
+
+  it('半徑隨 tier 微調，大件放大、小件收縮', () => {
+    const w = 0.12;
+    const d = 0.1;
+    const s = aoDiscRadius('S', w, d);
+    const m = aoDiscRadius('M', w, d);
+    const l = aoDiscRadius('L', w, d);
+    assert.ok(Math.abs(s / m - 0.96) < 1e-9);
+    assert.ok(Math.abs(l / m - 1.04) < 1e-9);
+    assert.ok(m > 0);
+  });
+});
+
+describe('造型與家具描邊覆蓋（第二輪視覺重做）', () => {
+  const OUTLINE_MESH_IDS = ['book-box', 'mug-cup', 'bowl-taper', 'pot-body'];
+
+  for (const meshId of OUTLINE_MESH_IDS) {
+    it(`${meshId}：群組內存在 LineSegments 描邊`, () => {
+      const item = itemByMeshId(meshId);
+      assert.ok(item, `題庫應含 ${meshId}`);
+      const built = buildItemMesh(item);
+      const lines: THREE.LineSegments[] = [];
+      built.group.traverse((o) => {
+        if (o instanceof THREE.LineSegments) lines.push(o);
+      });
+      assert.ok(lines.length > 0, '應至少一條描邊線段');
+      // 描邊材質為共享 LineBasicMaterial
+      for (const line of lines) {
+        assert.ok(line.material instanceof THREE.LineBasicMaterial);
+      }
+    });
+  }
+
+  it('書房關卡家具群組產生描邊線段', () => {
+    const level = LEVELS[0];
+    const { group } = buildRoom(level);
+    const lines: THREE.LineSegments[] = [];
+    group.traverse((o) => {
+      if (o instanceof THREE.LineSegments) lines.push(o);
+    });
+    assert.ok(lines.length > 0, '家具應有描邊線段');
+  });
+});
+
+describe('房間表面契約與 pack 配色（第二輪視覺重做）', () => {
+  it('surfaces 各筆 y 對齊基準高度，不隨家具細節飄移', () => {
+    for (const level of LEVELS) {
+      const { surfaces } = buildRoom(level);
+      for (const s of surfaces) {
+        switch (s.kind) {
+          case 'floor':
+            assert.equal(s.y, 0, `${level.id} floor y`);
+            break;
+          case 'shelf':
+            assert.equal(s.y, SURFACE_HEIGHT.shelf, `${level.id} shelf y`);
+            break;
+          case 'desk':
+            assert.ok(
+              Math.abs(s.y - SURFACE_HEIGHT.desk) < 1e-9 || Math.abs(s.y - SURFACE_HEIGHT.deskPad) < 1e-9,
+              `${level.id} desk y`,
+            );
+            break;
+          case 'sideboard':
+            assert.equal(s.y, SURFACE_HEIGHT.sideboard, `${level.id} sideboard y`);
+            break;
+          case 'rail':
+            assert.equal(s.y, SURFACE_HEIGHT.rail, `${level.id} rail y`);
+            break;
+          case 'plinth':
+          case 'shelf-side':
+            break;
+        }
+      }
+    }
+  });
+
+  it('房間牆面背景色取自 pack theme.palette.background', () => {
+    const level = LEVELS[0];
+    const pack = getPack(level.packId);
+    assert.ok(pack);
+    const bg = new THREE.Color(pack.theme.palette.background);
+    const { group } = buildRoom(level);
+    let hit = false;
+    group.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        const m = o.material as THREE.MeshStandardMaterial;
+        if (m.color.equals(bg)) hit = true;
+      }
+    });
+    assert.ok(hit, '應有牆面使用 pack 背景色');
   });
 });
