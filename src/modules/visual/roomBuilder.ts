@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Item, Level, Slot } from '../../types';
 import { getPack } from '../../data/registry';
-import { cachedMaterial, standardMaterial, addOutlineLines, STUDY_PALETTE } from './palette';
+import { cachedMaterial, standardMaterial, addOutlineLines, batchStaticMeshes, STUDY_PALETTE } from './palette';
 
 /**
  * 房間與家具建造器（GDD 13.6.1／13.6.3）：程序化 low-poly 房間殼體，
@@ -135,6 +135,16 @@ export function buildRoom(level: Level): { group: THREE.Group; surfaces: Surface
     group.add(seam);
   }
 
+  // 地毯：地坪前側可見空隙的低飽和暖調平面（fabric 等級）；不進 surfaces、不掛拾取標記
+  const rug = new THREE.Mesh(
+    new THREE.PlaneGeometry(w * 0.5, d * 0.28),
+    standardMaterial(mix(pal.softShadow, pal.accent, 0.18), { roughness: 0.95, opacity: 0.85 }),
+  );
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.set(0, 0.004, d * 0.22);
+  rug.receiveShadow = true;
+  group.add(rug);
+
   // 後牆與左右牆（背景底紙色）
   const backWall = box(w, h, 0.05, pal.background, { roughness: 0.95 });
   backWall.position.set(0, h / 2, -d / 2 - 0.025);
@@ -177,8 +187,12 @@ export function buildRoom(level: Level): { group: THREE.Group; surfaces: Surface
   buildRail(furniture, slots, d, surfaces, pal);
   buildPlinths(furniture, fixed, surfaces, pal);
 
-  // 家具可見件統一稜角描邊（透明飾條／槽位預覽不在此產生）
-  addOutlineLines(furniture);
+  // 同材質靜態板塊先批次合併，再生成描邊（避免合併後矩陣被二次烘焙）
+  batchStaticMeshes(group, { castShadow: false });
+  batchStaticMeshes(furniture, { castShadow: false });
+
+  // 家具可見件統一稜角描邊（透明飾條／槽位預覽不在此產生）；指紋取關卡 id，家具描邊幾何隨關卡快取
+  addOutlineLines(furniture, { key: `room-${level.id}` });
 
   return { group, surfaces };
 }

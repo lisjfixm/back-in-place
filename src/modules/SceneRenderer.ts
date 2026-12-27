@@ -55,7 +55,7 @@ type PanelAnim = {
   damping: number;
 };
 
-const SLOT_NORMAL_COLOR = '#cdbf9f';
+const SLOT_NORMAL_COLOR = '#B7A47E';
 const SLOT_HINT_COLOR = STUDY_PALETTE.success;
 /** 抽屜滑出距離預設（公尺；item.anim.drawerOut 可覆寫） */
 const PANEL_DRAWER_OPEN = 0.1;
@@ -85,6 +85,11 @@ const LIGHT_TUNING = {
 const RENDERER_TUNING = {
   toneMappingExposure: 1.05,
 } as const;
+
+/** 燈光強度回讀關卡資料；缺欄位／非有限數值時退回視覺基準常數（向後相容） */
+export function resolveLightIntensity(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
 
 /** 遠景霧：貼背景色，near／far 依相機距離設定，不遮擋中景 */
 const FOG_TUNING = { near: 6, far: 12 } as const;
@@ -178,8 +183,8 @@ export class SceneRenderer {
     const bounds = level.scene.room.bounds;
     this.lights = [];
 
-    // 環境光降為低基線，整體明暗交給半球光與主光塑造
-    const ambient = new THREE.AmbientLight(0xffffff, LIGHT_TUNING.ambient);
+    // 環境光降為低基線，整體明暗交給半球光與主光塑造；強度回讀關卡資料，缺欄位退回常數
+    const ambient = new THREE.AmbientLight(0xffffff, resolveLightIntensity(lights.ambient, LIGHT_TUNING.ambient));
     this.scene.add(ambient);
     this.lights.push(ambient);
 
@@ -188,7 +193,7 @@ export class SceneRenderer {
     this.scene.add(hemi);
     this.lights.push(hemi);
 
-    const dir = new THREE.DirectionalLight(LIGHT_TUNING.keyColor, LIGHT_TUNING.keyIntensity);
+    const dir = new THREE.DirectionalLight(LIGHT_TUNING.keyColor, resolveLightIntensity(lights.directional.intensity, LIGHT_TUNING.keyIntensity));
     dir.position.set(lights.directional.position.x, lights.directional.position.y, lights.directional.position.z);
     dir.castShadow = lights.directional.shadow;
     if (dir.castShadow) {
@@ -206,8 +211,8 @@ export class SceneRenderer {
     this.scene.add(dir);
     this.lights.push(dir);
 
-    // 補光偏冷淡藍，位置沿用關卡資料；強度固定低基線
-    const fill = new THREE.DirectionalLight(LIGHT_TUNING.fillColor, LIGHT_TUNING.fillIntensity);
+    // 補光偏冷淡藍，位置沿用關卡資料；強度回讀關卡資料，缺欄位退回常數
+    const fill = new THREE.DirectionalLight(LIGHT_TUNING.fillColor, resolveLightIntensity(lights.fill?.intensity, LIGHT_TUNING.fillIntensity));
     const fillPos = lights.fill?.position;
     fill.position.set(fillPos?.x ?? -2.5, fillPos?.y ?? 2.0, fillPos?.z ?? 1.5);
     this.scene.add(fill);
@@ -220,12 +225,12 @@ export class SceneRenderer {
       let mesh: THREE.Mesh;
       if (isHook) {
         const geo = new THREE.CylinderGeometry(0.018, 0.018, 0.05, 10);
-        const mat = standardMaterial(SLOT_NORMAL_COLOR, { opacity: 0.5 });
+        const mat = standardMaterial(SLOT_NORMAL_COLOR, { opacity: 0.55 });
         mesh = new THREE.Mesh(geo, mat);
         mesh.rotation.x = Math.PI / 2;
       } else {
         const geo = new THREE.BoxGeometry(0.2, 0.02, 0.2);
-        const mat = standardMaterial(SLOT_NORMAL_COLOR, { opacity: 0.35 });
+        const mat = standardMaterial(SLOT_NORMAL_COLOR, { opacity: 0.5 });
         mesh = new THREE.Mesh(geo, mat);
       }
       mesh.position.set(slot.position.x, slot.position.y, slot.position.z);
@@ -462,7 +467,7 @@ export class SceneRenderer {
         mat.opacity = 0.5 + breath * 0.35;
       } else {
         mat.color.set(SLOT_NORMAL_COLOR);
-        mat.opacity = 0.35;
+        mat.opacity = 0.5;
       }
     });
   }
@@ -487,7 +492,7 @@ export class SceneRenderer {
     this.slots.forEach((entry, id) => {
       const mat = entry.mesh.material as THREE.MeshStandardMaterial;
       mat.color.set(id === slotId ? SLOT_HINT_COLOR : SLOT_NORMAL_COLOR);
-      mat.opacity = id === slotId ? 0.7 : 0.35;
+      mat.opacity = id === slotId ? 0.7 : 0.5;
     });
   }
 

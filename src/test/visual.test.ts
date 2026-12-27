@@ -16,12 +16,13 @@ import {
   cloneForHighlight,
   gradeFor,
   addOutlineLines,
+  batchStaticMeshes,
   isOutlineSharedMaterial,
   aoDiscOpacity,
   aoDiscRadius,
   OUTLINE_DEFAULTS,
 } from '../modules/visual/palette';
-import { SceneRenderer } from '../modules/SceneRenderer';
+import { SceneRenderer, resolveLightIntensity } from '../modules/SceneRenderer';
 import { validateLevel } from '../schema/level.schema';
 import { registry, getPack } from '../data/registry';
 import { makeItem } from './fixtures';
@@ -731,6 +732,38 @@ describe('稜角描邊工廠 addOutlineLines（第九輪視覺重做）', () => 
     resetCaches();
   });
 
+  it('同指紋 key 共用同一合併描邊幾何，不同指紋各自獨立', () => {
+    resetCaches();
+    const g1 = new THREE.Group();
+    g1.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.08), sharedBaseMaterial('#7a5c3e')));
+    const g2 = new THREE.Group();
+    g2.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.08), sharedBaseMaterial('#7a5c3e')));
+    const g3 = new THREE.Group();
+    g3.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.08), sharedBaseMaterial('#7a5c3e')));
+
+    const l1 = addOutlineLines(g1, { key: 'book-box|M|0.12x0.1x0.16' });
+    const l2 = addOutlineLines(g2, { key: 'book-box|M|0.12x0.1x0.16' });
+    const l3 = addOutlineLines(g3, { key: 'other|M|0.12x0.1x0.16' });
+    assert.equal(l1[0].geometry, l2[0].geometry, '同指紋應共享描邊幾何');
+    assert.notEqual(l1[0].geometry, l3[0].geometry, '不同指紋應各自獨立');
+    resetCaches();
+  });
+
+  it('縮放後的小件豁免描邊（實際尺寸扣除 mesh.scale）', () => {
+    resetCaches();
+    const group = new THREE.Group();
+    const big = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.08), sharedBaseMaterial('#7a5c3e'));
+    const scaled = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.08), sharedBaseMaterial('#7a5c3e'));
+    scaled.scale.set(1, 0.05, 1); // 實際高 0.006 < 0.012
+    group.add(big, scaled);
+
+    const lines = addOutlineLines(group);
+    assert.equal(lines.length, 1);
+  // 僅大方塊入鏈：24 頂點
+    assert.equal(lines[0].geometry.getAttribute('position').count, 24);
+    resetCaches();
+  });
+
   it('透明件（AO 盤／預覽）與拾取代理不描邊', () => {
     resetCaches();
     const group = new THREE.Group();
@@ -770,6 +803,41 @@ describe('稜角描邊工廠 addOutlineLines（第九輪視覺重做）', () => 
     assert.equal(cachedMaterialCount(), 0);
     disposeCachedGeometries();
     disposeCachedMaterials();
+  });
+});
+
+describe('靜態板塊批次化 batchStaticMeshes（第十輪視覺打磨）', () => {
+  function resetCaches(): void {
+    disposeCachedMaterials();
+    disposeCachedGeometries();
+  }
+
+  it('同材質直接子網合併為單一 Mesh；透明件與可動面板保留獨立', () => {
+    resetCaches();
+    const parent = new THREE.Group();
+    const m1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), sharedBaseMaterial('#7a5c3e'));
+    const m2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), sharedBaseMaterial('#7a5c3e'));
+    m2.position.x = 0.2;
+    const transparent = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), sharedBaseMaterial('#7a5c3e', { opacity: 0.4 }));
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), sharedBaseMaterial('#7a5c3e'));
+    panel.userData.baseZ = 0;
+    parent.add(m1, m2, transparent, panel);
+
+    batchStaticMeshes(parent);
+
+    const meshes: THREE.Mesh[] = [];
+    parent.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
+    assert.equal(meshes.length, 3, '兩個同材質實體合併，透明件與面板保留');
+  resetCaches();
+  });
+});
+
+describe('燈光強度回讀關卡資料（第十輪視覺打磨）', () => {
+  it('有值且有限時取自資料；缺欄位／NaN／Infinity 退回常數', () => {
+    assert.equal(resolveLightIntensity(0.8, 0.25), 0.8);
+    assert.equal(resolveLightIntensity(undefined, 0.25), 0.25);
+    assert.equal(resolveLightIntensity(NaN, 0.3), 0.3);
+    assert.equal(resolveLightIntensity(Infinity, 0.3), 0.3);
   });
 });
 
@@ -870,5 +938,20 @@ describe('房間表面契約與 pack 配色（第二輪視覺重做）', () => {
       }
     });
     assert.ok(hit, '應有牆面使用 pack 背景色');
+  });
+
+  it('房間含地毯平面，不進 surfaces 且不掛拾取／槽位標記', () => {
+    const level = LEVELS[0];
+    const { group, surfaces } = buildRoom(level);
+    const rugs: THREE.Mesh[] = [];
+    group.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.geometry instanceof THREE.PlaneGeometry) rugs.push(o);
+    });
+    assert.ok(rugs.length > 0, '應存在地毯平面');
+    for (const rug of rugs) {
+      assert.equal(rug.userData.itemId, undefined);
+      assert.equal(rug.userData.slotId, undefined);
+      assert.ok(!surfaces.some((s) => s.kind !== 'floor' && Math.abs(s.y - rug.position.y) < 0.05), '地毯不應進 surfaces');
+    }
   });
 });

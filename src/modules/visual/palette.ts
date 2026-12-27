@@ -271,13 +271,17 @@ export function isOutlineSharedMaterial(mat: THREE.Material | null | undefined):
   return mat instanceof THREE.LineBasicMaterial && outlineSharedMaterials.has(mat);
 }
 
-/** Mesh 幾何 bounding box 的最小邊長（公尺）；用於微小副件豁免判定 */
+/** Mesh 扣除 mesh.scale 縮放後的實際 bounding box 最小邊長（公尺）；用於微小副件豁免判定 */
 function meshMinSize(mesh: THREE.Mesh): number {
   mesh.geometry.computeBoundingBox();
   const box = mesh.geometry.boundingBox;
   if (!box) return Infinity;
   const size = new THREE.Vector3();
   box.getSize(size);
+  // 實際尺寸＝本地 bbox 邊長 × 縮放分量；避免被縮放的小件誤納入描邊
+  size.x *= Math.abs(mesh.scale.x);
+  size.y *= Math.abs(mesh.scale.y);
+  size.z *= Math.abs(mesh.scale.z);
   return Math.min(size.x, size.y, size.z);
 }
 
@@ -286,11 +290,13 @@ function meshMinSize(mesh: THREE.Mesh): number {
  * （含父鏈到目標群組）烘焙後合併為單一份幾何，群組只掛一條 LineSegments。
  * EdgesGeometry 依 thresholdAngle 只保留明顯轉稈，圓柱／球平滑弧面不貼滿。
  * 拾取代理（userData.itemId）、透明件（AO 盤、槽位預覽）、不可見件與微小副件跳過。
+ * 傳入 opts.key 時合併幾何走共享幾何快取（指紋含 key＋threshold＋color／opacity），
+ * 同造型同尺寸不重複烘焙；未傳 key 時幾何逐群組獨立。
  * 回傳合併後的單一 LineSegments（無合格 Mesh 時回傳空陣列）。
  */
 export function addOutlineLines(
   group: THREE.Group,
-  opts: { color?: string; opacity?: number; thresholdAngle?: number } = {},
+  opts: { color?: string; opacity?: number; thresholdAngle?: number; key?: string } = {},
 ): THREE.LineSegments[] {
   const color = opts.color ?? OUTLINE_DEFAULTS.color;
   const opacity = opts.opacity ?? OUTLINE_DEFAULTS.opacity;
@@ -330,7 +336,11 @@ export function addOutlineLines(
     edgeGeos.push(edges);
   }
 
-  const merged = mergeGeometries(edgeGeos, false) ?? new THREE.BufferGeometry();
+  // 同指紋造型的合併描邊幾何入共享幾何快取；未傳 key 時逐群組獨立
+  const geoKey = opts.key ? `outline|${opts.key}|t${threshold}|${color}|${opacity}` : null;
+  const merged = geoKey
+    ? cachedGeometry(geoKey, () => mergeGeometries(edgeGeos, false) ?? new THREE.BufferGeometry())
+    : mergeGeometries(edgeGeos, false) ?? new THREE.BufferGeometry();
   // 暫態邊緣幾何合併後即可釋放，避免滞留 GPU 資源
   edgeGeos.forEach((geo) => geo.dispose());
 
@@ -345,4 +355,45 @@ export function disposeCachedOutlineMaterials(): void {
   outlineMaterialCache.forEach((mat) => mat.dispose());
   outlineMaterialCache.clear();
   outlineSharedMaterials.clear();
+}
+
+/**
+ * 靜態板塊批次化：同一共享材質的直接子網格合併為單一幾何，矩陣烘焙到 parent 空間。
+ * 透明件、可動面板（帶 baseZ/openZ/baseX/openX 標記）、拾取代理不納入；
+ * 批次幾何逐批次獨立，不進共享幾何快取，dispose 隨場景釋放。
+ */
+export function batchStaticMeshes(parent: THREE.Group, opts: { castShadow?: boolean } = {}): void {
+  const byMaterial = new Map<THREE.MeshStandardMaterial, THREE.Mesh[]>();
+  parent.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.parent !== parent) return;
+    const mat = obj.material as THREE.MeshStandardMaterial;
+    if (!(mat instanceof THREE.MeshStandardMaterial)) return;
+    if (mat.transparent) return;
+    if (obj.userData.itemId) return;
+    if (obj.userData.baseZ !== undefined || obj.userData.openZ !== undefined || obj.userData.baseX !== undefined || obj.userData.openX !== undefined) return;
+    const list = byMaterial.get(mat) ?? [];
+    list.push(obj);
+    byMaterial.set(mat, list);
+  });
+  for (const [mat, meshes] of byMaterial) {
+    if (meshes.length <= 1) continue;
+    const baked: THREE.BufferGeometry[] = [];
+    for (const mesh of meshes) {
+      const geo = mesh.geometry.clone();
+      const localToParent = new THREE.Matrix4().identity();
+      // 直接子網格：mesh.matrix 即相對 parent 的變換
+      mesh.updateMatrix();
+      localToParent.copy(mesh.matrix);
+      geo.applyMatrix4(localToParent);
+      baked.push(geo);
+      mesh.parent?.remove(mesh);
+    }
+    const merged = mergeGeometries(baked, false) ?? new THREE.BufferGeometry();
+    baked.forEach((g) => g.dispose());
+    const batch = new THREE.Mesh(merged, mat);
+    batch.receiveShadow = true;
+    batch.castShadow = opts.castShadow ?? false;
+    parent.add(batch);
+  }
 }

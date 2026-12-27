@@ -315,7 +315,8 @@ export function buildItemMesh(item: Item): BuiltItem {
   }
 
   // 主體稜角描邊：方塊／盒體保留轉稈，圓柱球僅明顯稈；透明件與拾取代理自動跳過
-  addOutlineLines(body);
+  // 指紋與共享幾何一致（meshId＋tier＋footprint），同款同尺寸合併描邊幾何複用
+  addOutlineLines(body, { key: `${meshId}|${tier}|${fp.w.toFixed(4)}x${fp.d.toFixed(4)}x${fp.h.toFixed(4)}` });
 
   // 中心錨點：把 base 空間的幾何下移半高，使原點落在幾何中心
   const group = new THREE.Group();

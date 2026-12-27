@@ -1,7 +1,7 @@
 # 物歸原位 · Back in Place
 
 3D 休閒整理收納解謎：觀察原樣快照 → 比對亂局 → 把散落物件一一放回原位。
-目前為第九輪視覺品質重做版：ACESFilmic 色調映射＋sRGB 輸出、半球光與冷暖主補光重平衡、材質粗糙度／金屬度分級、稜角墨線描邊（合併單線段）、房間護牆板與家具結構線、物件副件與層次精修，配色依各包 theme palette 派生。第八輪技術債閉合成果（旋轉軸向判定、共享快取、亂局下限掃描）與第二包「廚房」10 關題庫齊全。程序化 low-poly 房間家具、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
+目前為第十輪視覺債閉合＋手感打磨版：燈光強度回讀關卡資料、描邊幾何指紋複用、房間地毯、家具靜態板塊批次化與槽位對比打磨；第九輪落地的 ACESFilmic 色調映射、半球光冷暖平衡、材質分級、稜角墨線描邊、房間護牆板與造型副件層次齊全。程序化 low-poly 房間家具、rAF 補間手感、吸附預覽、彈回軌道、billboard 慶祝粒子與循環 BGM 齊全。技術棧 React 19 + Vite 8 + TypeScript 7 + Three.js 0.187 + zustand + zod。
 
 ## 啟動方式
 
@@ -20,6 +20,26 @@ npm run dev       # 開發伺服器，埠 3000
 | `npm run lint` | `tsc --noEmit` 型別檢查 |
 | `npm test` | 執行 node:test 邏輯單元測試（tsx --test） |
 | `npm run scan` | 題庫離線掃描：Schema 校驗、件數／槽位／機制盤點 |
+
+## 第十輪：視覺債閉合與手感細節打磨
+
+### 殘留債清理
+
+- 燈光強度回讀關卡資料：ambient／主光／補光強度取 `lights.ambient`／`lights.directional.intensity`／`lights.fill?.intensity`，缺欄位或非有限值退回程式常數；半球光、暖主冷補、ACES、exposure 1.05 保留。
+- 描邊幾何依指紋（meshId＋tier＋footprint＋threshold＋色／透明度）入共享幾何快取複用；微小件豁免改扣 mesh.scale 後的實際世界尺寸；dispose 路徑同步驗證。
+- 房間地坪前側補單一地毯平面（fabric 粗糙度 0.95、低飽和暖調、opacity 0.85），不進 surfaces、不掛拾取／槽位標記。
+- 房間／家具同材質靜態板塊 `batchStaticMeshes` 合併；透明件、可動面板、拾取代理不納入。
+
+### 細節打磨
+
+- 空槽底座色加深（`#B7A47E`）並提高透明度對比；hover／吸附成功色脈動邏輯保留。
+- 接地、AO 分級、金屬高光、相機取景複查：表面高度契約不變，相機位置全取自關卡資料。
+
+### 本輪範圍與測試
+
+- 只動視覺層：玩法判定、store、題庫、Schema、解鎖規則、音訊、UI 未改。`npm test` 共 461 項全綠（461 pass / 0 fail），`npm run scan` 通過，`VITE_BASE=/back-in-place/ npm run build` 成功。
+- 預算觀測（幾何推算口徑，room＋items）：最差關 mesh 由第九輪 116 降至 90、線段 14、三角形 2031、互動件 11；三角形遠低於 30k 上限。
+- 已知殘留：物件本體副件未做幾何批次化（顏色異構且受共享幾何測試契約限制）；四包仍為占位空題庫；實機取景與色彩校準需有 GPU 環境目視；地毯邊框色帶暫未加。
 
 ## 第九輪：視覺品質重做（燈光／材質／描邊／房間細節／造型精修）
 
@@ -265,7 +285,7 @@ npm run dev       # 開發伺服器，埠 3000
 
 ## 環境說明
 
-驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（456 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
+驗證以 `tsc` 型別檢查、生產 build、Schema 校驗與邏輯單測為準（461 項 node:test 全綠）。開發雲主機無 GPU 且為 headless，
 執行期 WebGL 上下文初始化失敗屬環境限制，不視為程式碼 bug；舞台掛載失敗時畫面顯示友善提示。
 
 ## 目錄概覽
